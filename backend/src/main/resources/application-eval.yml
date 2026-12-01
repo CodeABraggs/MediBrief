@@ -1,0 +1,16 @@
+# Profile "eval": runs the evaluation (see eval/README.md) and exits.
+# It uses its own database so the demo data is not touched.
+spring:
+  main:
+    web-application-type: none
+  datasource:
+    url: ${EVAL_DB_URL:jdbc:mysql://localhost:3306/medibrief_eval?createDatabaseIfNotExist=true&serverTimezone=UTC}
+
+app:
+  storage:
+    root: ${EVAL_STORAGE_ROOT:./storage-eval}
+  eval:
+    dir: ${EVAL_DIR:../eval}
+    cases: ${EVAL_CASES:}        # comma-separated case ids; empty = all
+    rerun: false                 # true = run cases again even if they already finished
+    pause-between-cases-seconds: 20   # stay under the free-tier rate limits

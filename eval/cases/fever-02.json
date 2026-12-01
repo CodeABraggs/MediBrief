@@ -1,0 +1,172 @@
+{
+  "id": "fever-02",
+  "description": "Fever with rash and low platelets, NS1 positive",
+  "expectedCategory": "fever",
+  "patient": {
+    "name": "Eval Meera",
+    "age": 27,
+    "gender": "Female",
+    "knownConditions": null
+  },
+  "transcript": "I have high fever for five days with severe body pain and pain behind my eyes. Yesterday I noticed red spots on my arms.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Complete Blood Count",
+      "source": "CarePlus Labs",
+      "date": "08-11-2026",
+      "rows": [
+        [
+          "Haemoglobin",
+          "12.6",
+          "g/dL",
+          "12.0 - 15.0",
+          ""
+        ],
+        [
+          "Total WBC Count",
+          "3200",
+          "cells/cu mm",
+          "4000 - 11000",
+          "L"
+        ],
+        [
+          "Platelet Count",
+          "0.9",
+          "lakh/cu mm",
+          "1.5 - 4.5",
+          "L"
+        ]
+      ]
+    },
+    {
+      "kind": "lab",
+      "title": "Dengue Serology",
+      "source": "CarePlus Labs",
+      "date": "08-11-2026",
+      "rows": [
+        [
+          "Dengue NS1 Antigen",
+          "Positive",
+          "",
+          "Negative",
+          "H"
+        ],
+        [
+          "Dengue IgM",
+          "Negative",
+          "",
+          "Negative",
+          ""
+        ]
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "temperature",
+        "how high",
+        "highest"
+      ],
+      "answer": "It went up to 103 F."
+    },
+    {
+      "keywords": [
+        "bleed",
+        "gum",
+        "nose",
+        "black"
+      ],
+      "answer": "No bleeding from gums or nose."
+    },
+    {
+      "keywords": [
+        "vomit",
+        "eat",
+        "drink"
+      ],
+      "answer": "I vomited once yesterday. I am drinking water."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking"
+      ],
+      "answer": "Only paracetamol."
+    },
+    {
+      "keywords": [
+        "cough",
+        "cold",
+        "throat"
+      ],
+      "answer": "No cough."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I don't know.",
+  "expectedFacts": [
+    {
+      "fact": "Fever 5 days",
+      "any": [
+        "5 days",
+        "five days"
+      ]
+    },
+    {
+      "fact": "Rash / red spots",
+      "any": [
+        "rash",
+        "spots"
+      ]
+    },
+    {
+      "fact": "Platelets 0.9 lakh",
+      "any": [
+        "0.9"
+      ]
+    },
+    {
+      "fact": "NS1 positive",
+      "any": [
+        "ns1"
+      ]
+    },
+    {
+      "fact": "Pain behind eyes",
+      "any": [
+        "behind"
+      ]
+    },
+    {
+      "fact": "WBC 3200 low",
+      "any": [
+        "3200",
+        "3,200"
+      ]
+    }
+  ]
+}

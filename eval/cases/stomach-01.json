@@ -1,0 +1,155 @@
+{
+  "id": "stomach-01",
+  "description": "Upper abdominal burning after food, on painkillers",
+  "expectedCategory": "stomach-pain",
+  "patient": {
+    "name": "Eval Nisha",
+    "age": 25,
+    "gender": "Female",
+    "knownConditions": null
+  },
+  "transcript": "I have burning pain in the upper part of my stomach for one week. It gets worse after eating. I take painkillers for my back pain.",
+  "reports": [
+    {
+      "kind": "prescription",
+      "source": "Dr. S. Patel, MBBS",
+      "date": "20-10-2026",
+      "lines": [
+        "1. Tab. Ibuprofen 400 mg - 1-0-1 after food for 5 days",
+        "2. Tab. Pantoprazole 40 mg - 1-0-0 before breakfast"
+      ],
+      "expectedMedications": [
+        "Ibuprofen",
+        "Pantoprazole"
+      ]
+    },
+    {
+      "kind": "lab",
+      "title": "Liver Function Test",
+      "source": "CarePlus Labs",
+      "date": "06-11-2026",
+      "rows": [
+        [
+          "SGPT (ALT)",
+          "28",
+          "U/L",
+          "7 - 56",
+          ""
+        ],
+        [
+          "Total Bilirubin",
+          "0.8",
+          "mg/dL",
+          "0.2 - 1.2",
+          ""
+        ]
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "vomit",
+        "nausea"
+      ],
+      "answer": "Some nausea but no vomiting."
+    },
+    {
+      "keywords": [
+        "stool",
+        "black",
+        "blood",
+        "motion"
+      ],
+      "answer": "Stools are normal, not black."
+    },
+    {
+      "keywords": [
+        "sour",
+        "chest",
+        "acid"
+      ],
+      "answer": "Yes, I get a sour taste in my mouth."
+    },
+    {
+      "keywords": [
+        "fever"
+      ],
+      "answer": "No fever."
+    },
+    {
+      "keywords": [
+        "period"
+      ],
+      "answer": "My periods are regular, last one was two weeks ago."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking",
+        "painkiller"
+      ],
+      "answer": "I still take ibuprofen almost every day for back pain."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I don't know.",
+  "expectedFacts": [
+    {
+      "fact": "Upper abdominal burning",
+      "any": [
+        "upper"
+      ]
+    },
+    {
+      "fact": "1 week",
+      "any": [
+        "1 week",
+        "one week"
+      ]
+    },
+    {
+      "fact": "Worse after food",
+      "any": [
+        "after eating",
+        "after food",
+        "after meals",
+        "food"
+      ]
+    },
+    {
+      "fact": "Ibuprofen use",
+      "any": [
+        "ibuprofen"
+      ]
+    },
+    {
+      "fact": "Sour taste",
+      "any": [
+        "sour"
+      ]
+    }
+  ]
+}

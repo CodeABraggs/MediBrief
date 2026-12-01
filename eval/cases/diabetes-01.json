@@ -1,0 +1,175 @@
+{
+  "id": "diabetes-01",
+  "description": "Diabetes follow-up, poor control, uncertain prescription item",
+  "expectedCategory": "diabetes-follow-up",
+  "patient": {
+    "name": "Eval Raghav",
+    "age": 64,
+    "gender": "Male",
+    "knownConditions": "Type 2 diabetes"
+  },
+  "transcript": "I came for my sugar check-up. My sugar is high these days and I feel thirsty a lot. Sometimes I forget my evening tablet.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Diabetes Panel",
+      "source": "Sunrise Diagnostics",
+      "date": "03-11-2026",
+      "rows": [
+        [
+          "HbA1c",
+          "8.9",
+          "%",
+          "4.0 - 5.6",
+          "H"
+        ],
+        [
+          "Fasting Blood Sugar",
+          "178",
+          "mg/dL",
+          "70 - 100",
+          "H"
+        ],
+        [
+          "Post Prandial Blood Sugar",
+          "256",
+          "mg/dL",
+          "< 140",
+          "H"
+        ]
+      ]
+    },
+    {
+      "kind": "prescription",
+      "source": "Dr. P. Sen, MBBS",
+      "date": "10-08-2026",
+      "lines": [
+        "1. Tab. Metformin 500 mg - 1-0-1 after food",
+        "2. Tab. Glimepiride 2 mg (?) - 1-0-0 before breakfast"
+      ],
+      "expectedMedications": [
+        "Metformin",
+        "Glimepiride"
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "glimepiride",
+        "confirm"
+      ],
+      "answer": "Yes, I take glimepiride 2 mg every morning."
+    },
+    {
+      "keywords": [
+        "miss",
+        "forget",
+        "dose"
+      ],
+      "answer": "I miss the evening metformin about 3 times a week."
+    },
+    {
+      "keywords": [
+        "low sugar",
+        "sweat",
+        "shak",
+        "dizz"
+      ],
+      "answer": "No episodes of low sugar."
+    },
+    {
+      "keywords": [
+        "feet",
+        "foot",
+        "numb",
+        "tingl"
+      ],
+      "answer": "Yes, I have tingling in both feet."
+    },
+    {
+      "keywords": [
+        "eye",
+        "vision"
+      ],
+      "answer": "Vision is fine."
+    },
+    {
+      "keywords": [
+        "home",
+        "check",
+        "reading",
+        "glucometer"
+      ],
+      "answer": "I don't check at home."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I don't know.",
+  "expectedFacts": [
+    {
+      "fact": "HbA1c 8.9",
+      "any": [
+        "8.9"
+      ]
+    },
+    {
+      "fact": "FBS 178",
+      "any": [
+        "178"
+      ]
+    },
+    {
+      "fact": "PPBS 256",
+      "any": [
+        "256"
+      ]
+    },
+    {
+      "fact": "Missed doses",
+      "any": [
+        "miss",
+        "forget"
+      ]
+    },
+    {
+      "fact": "Tingling feet",
+      "any": [
+        "tingl",
+        "numb"
+      ]
+    },
+    {
+      "fact": "Thirst",
+      "any": [
+        "thirst"
+      ]
+    },
+    {
+      "fact": "Glimepiride",
+      "any": [
+        "glimepiride"
+      ]
+    }
+  ]
+}

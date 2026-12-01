@@ -1,0 +1,147 @@
+{
+  "id": "cough-01",
+  "description": "Dry night-time cough for 3 weeks, raised eosinophils",
+  "expectedCategory": "cough",
+  "patient": {
+    "name": "Eval Farhan",
+    "age": 31,
+    "gender": "Male",
+    "knownConditions": null
+  },
+  "transcript": "I have a dry cough for about three weeks. It is worse at night and early morning. Sometimes I hear a whistling sound when breathing.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Complete Blood Count",
+      "source": "Sunrise Diagnostics",
+      "date": "05-11-2026",
+      "rows": [
+        [
+          "Haemoglobin",
+          "14.8",
+          "g/dL",
+          "13.0 - 17.0",
+          ""
+        ],
+        [
+          "Total WBC Count",
+          "8400",
+          "cells/cu mm",
+          "4000 - 11000",
+          ""
+        ],
+        [
+          "Eosinophils",
+          "9",
+          "%",
+          "1 - 6",
+          "H"
+        ]
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "phlegm",
+        "sputum",
+        "mucus",
+        "blood"
+      ],
+      "answer": "No phlegm, it is a dry cough."
+    },
+    {
+      "keywords": [
+        "fever"
+      ],
+      "answer": "No fever."
+    },
+    {
+      "keywords": [
+        "smok",
+        "dust"
+      ],
+      "answer": "I don't smoke but there is a lot of dust at my work."
+    },
+    {
+      "keywords": [
+        "breath",
+        "wheez"
+      ],
+      "answer": "Yes, sometimes I feel short of breath at night."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "syrup",
+        "tablet",
+        "taken",
+        "taking"
+      ],
+      "answer": "I took a cough syrup from the pharmacy, it did not help."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I don't know.",
+  "expectedFacts": [
+    {
+      "fact": "Cough 3 weeks",
+      "any": [
+        "3 weeks",
+        "three weeks"
+      ]
+    },
+    {
+      "fact": "Dry cough",
+      "any": [
+        "dry"
+      ]
+    },
+    {
+      "fact": "Worse at night",
+      "any": [
+        "night"
+      ]
+    },
+    {
+      "fact": "Wheeze",
+      "any": [
+        "wheez",
+        "whistl"
+      ]
+    },
+    {
+      "fact": "Dust exposure",
+      "any": [
+        "dust"
+      ]
+    },
+    {
+      "fact": "Eosinophils 9%",
+      "any": [
+        "9 %",
+        "9%"
+      ]
+    }
+  ]
+}

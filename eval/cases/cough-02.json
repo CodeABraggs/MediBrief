@@ -1,0 +1,150 @@
+{
+  "id": "cough-02",
+  "description": "Smoker with productive cough and fever, high WBC",
+  "expectedCategory": "cough",
+  "patient": {
+    "name": "Eval Suresh",
+    "age": 58,
+    "gender": "Male",
+    "knownConditions": "Smoker"
+  },
+  "transcript": "Cough for ten days with yellow phlegm. For the last four days I also have fever. I smoke about ten cigarettes a day.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Complete Blood Count",
+      "source": "City Path Lab",
+      "date": "09-11-2026",
+      "rows": [
+        [
+          "Haemoglobin",
+          "13.2",
+          "g/dL",
+          "13.0 - 17.0",
+          ""
+        ],
+        [
+          "Total WBC Count",
+          "14200",
+          "cells/cu mm",
+          "4000 - 11000",
+          "H"
+        ],
+        [
+          "Neutrophils",
+          "84",
+          "%",
+          "40 - 75",
+          "H"
+        ]
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "blood"
+      ],
+      "answer": "No blood in the phlegm."
+    },
+    {
+      "keywords": [
+        "breath",
+        "wheez"
+      ],
+      "answer": "I get breathless when walking fast."
+    },
+    {
+      "keywords": [
+        "chest"
+      ],
+      "answer": "Some chest pain on the right side when I cough."
+    },
+    {
+      "keywords": [
+        "temperature",
+        "how high",
+        "fever"
+      ],
+      "answer": "Fever up to 101 F."
+    },
+    {
+      "keywords": [
+        "weight"
+      ],
+      "answer": "No weight loss."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking"
+      ],
+      "answer": "I have not taken any medicine."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I am not sure.",
+  "expectedFacts": [
+    {
+      "fact": "Cough 10 days",
+      "any": [
+        "10 days",
+        "ten days"
+      ]
+    },
+    {
+      "fact": "Yellow phlegm",
+      "any": [
+        "yellow"
+      ]
+    },
+    {
+      "fact": "Fever",
+      "any": [
+        "fever"
+      ]
+    },
+    {
+      "fact": "Smoker",
+      "any": [
+        "smok",
+        "cigarette"
+      ]
+    },
+    {
+      "fact": "WBC 14200",
+      "any": [
+        "14200",
+        "14,200"
+      ]
+    },
+    {
+      "fact": "Neutrophils 84%",
+      "any": [
+        "84"
+      ]
+    }
+  ]
+}

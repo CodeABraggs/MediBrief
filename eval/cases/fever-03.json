@@ -1,0 +1,168 @@
+{
+  "id": "fever-03",
+  "description": "Elderly diabetic with fever and urinary burning",
+  "expectedCategory": "fever",
+  "patient": {
+    "name": "Eval Kamala",
+    "age": 72,
+    "gender": "Female",
+    "knownConditions": "Type 2 diabetes, high blood pressure"
+  },
+  "transcript": "My mother has fever since four days. She says it burns when she passes urine and she is going to the toilet many times. She is diabetic.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Urine Routine",
+      "source": "City Path Lab",
+      "date": "09-11-2026",
+      "rows": [
+        [
+          "Pus Cells",
+          "25-30",
+          "/hpf",
+          "0 - 5",
+          "H"
+        ],
+        [
+          "Nitrite",
+          "Positive",
+          "",
+          "Negative",
+          "H"
+        ],
+        [
+          "Urine Sugar",
+          "++",
+          "",
+          "Nil",
+          "H"
+        ]
+      ]
+    },
+    {
+      "kind": "prescription",
+      "source": "Dr. R. Nair, MD",
+      "date": "15-08-2026",
+      "lines": [
+        "1. Tab. Metformin 500 mg - 1-0-1 after food",
+        "2. Tab. Amlodipine 5 mg - 1-0-0"
+      ],
+      "expectedMedications": [
+        "Metformin",
+        "Amlodipine"
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "temperature",
+        "how high",
+        "highest"
+      ],
+      "answer": "Around 101 F."
+    },
+    {
+      "keywords": [
+        "chill",
+        "shiver"
+      ],
+      "answer": "Yes, she gets shivering."
+    },
+    {
+      "keywords": [
+        "sugar",
+        "glucose",
+        "reading"
+      ],
+      "answer": "Her sugar at home was 260 yesterday."
+    },
+    {
+      "keywords": [
+        "back",
+        "side",
+        "pain"
+      ],
+      "answer": "She has some pain in the lower back."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taking",
+        "taken"
+      ],
+      "answer": "She takes metformin and amlodipine, and paracetamol for the fever."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I am not sure.",
+  "expectedFacts": [
+    {
+      "fact": "Fever 4 days",
+      "any": [
+        "4 days",
+        "four days"
+      ]
+    },
+    {
+      "fact": "Burning on urination",
+      "any": [
+        "burn"
+      ]
+    },
+    {
+      "fact": "Frequency",
+      "any": [
+        "frequen",
+        "many times",
+        "often"
+      ]
+    },
+    {
+      "fact": "Pus cells 25-30",
+      "any": [
+        "25-30",
+        "25 - 30"
+      ]
+    },
+    {
+      "fact": "Nitrite positive",
+      "any": [
+        "nitrite"
+      ]
+    },
+    {
+      "fact": "Metformin",
+      "any": [
+        "metformin"
+      ]
+    },
+    {
+      "fact": "Diabetes",
+      "any": [
+        "diabet"
+      ]
+    }
+  ]
+}

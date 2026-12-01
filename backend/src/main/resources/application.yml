@@ -1,0 +1,102 @@
+# Main configuration. Secrets and machine-specific values come from environment
+# variables (or a local backend/.env file, which is git-ignored). See .env.example.
+spring:
+  application:
+    name: medibrief
+  config:
+    # backend/.env, whether the app is started from backend/ (Maven, IntelliJ default)
+    # or from the MediBrief/ folder (IntelliJ with the whole project open).
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:backend/.env[.properties]
+  profiles:
+    default: dev
+
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/medibrief?createDatabaseIfNotExist=true&serverTimezone=UTC}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+
+  jpa:
+    # Flyway owns the schema. Hibernate must never create or change tables.
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 60MB
+
+app:
+  jwt:
+    # Must be at least 32 characters. No default on purpose: set it in .env.
+    secret: ${JWT_SECRET}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:720}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  storage:
+    root: ${STORAGE_ROOT:./storage}
+  visit:
+    # How long a new visit waits for reports that are still being read in the background.
+    report-wait-seconds: 90
+  reports:
+    # PDFs are rendered page by page; only the first pages are sent to the vision model.
+    max-pdf-pages: 5
+
+# AI providers and agents. Every agent reads its provider and model from here, so
+# switching a model is a config change only. Keys come from the environment
+# (backend/.env) and are never logged. Both providers use OpenAI-compatible APIs.
+ai:
+  providers:
+    groq:
+      base-url: https://api.groq.com/openai          # Spring AI appends /v1/chat/completions
+      api-key: ${GROQ_API_KEY:}
+      # Free tier: ~8K tokens/min for gpt-oss-120b. Calls wait if they would go over this.
+      tokens-per-minute: 7000
+    gemini:
+      base-url: https://generativelanguage.googleapis.com/v1beta/openai
+      completions-path: /chat/completions
+      api-key: ${GEMINI_API_KEY:}
+
+  agents:
+    transcription:
+      provider: groq
+      model: ${AI_TRANSCRIPTION_MODEL:whisper-large-v3-turbo}
+      language: en
+    report-extraction:
+      provider: gemini
+      model: ${AI_VISION_MODEL:gemini-3.8-flash}
+      max-output-tokens: 2000
+    summary:
+      provider: groq
+      model: ${AI_SUMMARY_MODEL:openai/gpt-oss-120b}
+      # The second pass writes the complete summary (with every Q&A), so allow a bit more.
+      max-output-tokens: 1800
+      reasoning-effort: low
+    follow-up:
+      provider: gemini
+      model: ${AI_FOLLOWUP_MODEL:gemini-3.8-flash}
+      max-output-tokens: 400
+      max-questions: ${MAX_FOLLOW_UP_QUESTIONS:6}
+    formatter:
+      provider: groq
+      model: ${AI_FORMATTER_MODEL:openai/gpt-oss-120b}
+      max-output-tokens: 1500
+      reasoning-effort: low
+
+  # On HTTP 429/5xx: wait for retry-after if given, else 2 s, 4 s, 8 s; then give up.
+  retry:
+    backoff-seconds: 2,4,8
+
+logging:
+  level:
+    com.medibrief: INFO

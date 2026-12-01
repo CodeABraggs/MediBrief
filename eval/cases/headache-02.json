@@ -1,0 +1,145 @@
+{
+  "id": "headache-02",
+  "description": "Morning headaches, stopped BP medicine",
+  "expectedCategory": "headache",
+  "patient": {
+    "name": "Eval Mohan",
+    "age": 55,
+    "gender": "Male",
+    "knownConditions": "High blood pressure"
+  },
+  "transcript": "For the past ten days I wake up with a headache at the back of my head. I have blood pressure but I stopped my tablet two weeks ago because I felt fine.",
+  "reports": [
+    {
+      "kind": "prescription",
+      "source": "Dr. P. Sen, MBBS",
+      "date": "01-07-2026",
+      "lines": [
+        "1. Tab. Amlodipine 5 mg - 1-0-0",
+        "2. Tab. Atorvastatin 10 mg - 0-0-1"
+      ],
+      "expectedMedications": [
+        "Amlodipine",
+        "Atorvastatin"
+      ]
+    },
+    {
+      "kind": "lab",
+      "title": "Kidney Function Test",
+      "source": "City Path Lab",
+      "date": "02-11-2026",
+      "rows": [
+        [
+          "Serum Creatinine",
+          "1.2",
+          "mg/dL",
+          "0.7 - 1.3",
+          ""
+        ],
+        [
+          "Blood Urea",
+          "38",
+          "mg/dL",
+          "15 - 40",
+          ""
+        ]
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "blood pressure",
+        "reading",
+        "measure"
+      ],
+      "answer": "I checked yesterday at the pharmacy, it was 168 by 102."
+    },
+    {
+      "keywords": [
+        "vision",
+        "see",
+        "blur"
+      ],
+      "answer": "No problem with vision."
+    },
+    {
+      "keywords": [
+        "vomit",
+        "nausea"
+      ],
+      "answer": "No vomiting."
+    },
+    {
+      "keywords": [
+        "chest",
+        "breath"
+      ],
+      "answer": "No chest pain."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking"
+      ],
+      "answer": "I stopped amlodipine two weeks ago. I still take atorvastatin."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I am not sure.",
+  "expectedFacts": [
+    {
+      "fact": "10 days",
+      "any": [
+        "10 days",
+        "ten days"
+      ]
+    },
+    {
+      "fact": "Back of head",
+      "any": [
+        "back of"
+      ]
+    },
+    {
+      "fact": "Stopped amlodipine",
+      "any": [
+        "stopped"
+      ]
+    },
+    {
+      "fact": "BP 168/102",
+      "any": [
+        "168"
+      ]
+    },
+    {
+      "fact": "Atorvastatin",
+      "any": [
+        "atorvastatin"
+      ]
+    }
+  ]
+}

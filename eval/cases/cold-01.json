@@ -1,0 +1,123 @@
+{
+  "id": "cold-01",
+  "description": "Common cold symptoms, previous antihistamine",
+  "expectedCategory": "cold",
+  "patient": {
+    "name": "Eval Rohit",
+    "age": 22,
+    "gender": "Male",
+    "knownConditions": null
+  },
+  "transcript": "I have a running nose and sneezing for three days and my throat is a little sore.",
+  "reports": [
+    {
+      "kind": "prescription",
+      "source": "Dr. A. Khan, MBBS",
+      "date": "10-01-2026",
+      "lines": [
+        "1. Tab. Cetirizine 10 mg - 0-0-1 for 5 days"
+      ],
+      "expectedMedications": [
+        "Cetirizine"
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "fever",
+        "temperature"
+      ],
+      "answer": "No fever."
+    },
+    {
+      "keywords": [
+        "cough"
+      ],
+      "answer": "A little dry cough."
+    },
+    {
+      "keywords": [
+        "headache",
+        "face",
+        "cheek"
+      ],
+      "answer": "No headache."
+    },
+    {
+      "keywords": [
+        "often",
+        "season",
+        "allerg",
+        "dust"
+      ],
+      "answer": "I get this every winter."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking"
+      ],
+      "answer": "I have not taken anything yet."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I don't know.",
+  "expectedFacts": [
+    {
+      "fact": "Running nose",
+      "any": [
+        "running nose",
+        "runny"
+      ]
+    },
+    {
+      "fact": "Sneezing",
+      "any": [
+        "sneez"
+      ]
+    },
+    {
+      "fact": "3 days",
+      "any": [
+        "3 days",
+        "three days"
+      ]
+    },
+    {
+      "fact": "Sore throat",
+      "any": [
+        "throat"
+      ]
+    },
+    {
+      "fact": "No fever",
+      "any": [
+        "no fever",
+        "denies fever"
+      ]
+    }
+  ]
+}

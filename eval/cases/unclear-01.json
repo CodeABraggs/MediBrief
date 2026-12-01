@@ -1,0 +1,140 @@
+{
+  "id": "unclear-01",
+  "description": "Vague complaints, high TSH",
+  "expectedCategory": "general",
+  "patient": {
+    "name": "Eval Geeta",
+    "age": 45,
+    "gender": "Female",
+    "knownConditions": null
+  },
+  "transcript": "I am just not feeling well. I feel weak, some pain here and there, I don't know what it is.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Thyroid Profile",
+      "source": "Sunrise Diagnostics",
+      "date": "01-11-2026",
+      "rows": [
+        [
+          "TSH",
+          "9.8",
+          "uIU/mL",
+          "0.4 - 4.0",
+          "H"
+        ],
+        [
+          "Free T4",
+          "0.7",
+          "ng/dL",
+          "0.8 - 1.8",
+          "L"
+        ]
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "since when",
+        "how long",
+        "start"
+      ],
+      "answer": "For about two months."
+    },
+    {
+      "keywords": [
+        "better",
+        "worse",
+        "same"
+      ],
+      "answer": "It is slowly getting worse."
+    },
+    {
+      "keywords": [
+        "weight"
+      ],
+      "answer": "I have gained about 4 kg."
+    },
+    {
+      "keywords": [
+        "cold",
+        "hair",
+        "skin"
+      ],
+      "answer": "I feel cold more than others and my hair is falling."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taking",
+        "taken"
+      ],
+      "answer": "No medicines."
+    },
+    {
+      "keywords": [
+        "other symptom",
+        "along with"
+      ],
+      "answer": "I feel sleepy and constipated."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I am not sure.",
+  "expectedFacts": [
+    {
+      "fact": "Weakness",
+      "any": [
+        "weak"
+      ]
+    },
+    {
+      "fact": "2 months",
+      "any": [
+        "2 months",
+        "two months"
+      ]
+    },
+    {
+      "fact": "TSH 9.8 high",
+      "any": [
+        "9.8"
+      ]
+    },
+    {
+      "fact": "Free T4 0.7 low",
+      "any": [
+        "0.7"
+      ]
+    },
+    {
+      "fact": "Weight gain",
+      "any": [
+        "weight",
+        "4 kg"
+      ]
+    }
+  ]
+}

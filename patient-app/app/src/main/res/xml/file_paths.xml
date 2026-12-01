@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Camera photos are taken into the app's cache folder before upload -->
+    <cache-path name="shared" path="shared/" />
+    <!-- Reports kept on the phone (opened in a PDF viewer app) -->
+    <files-path name="reports" path="reports/" />
+</paths>

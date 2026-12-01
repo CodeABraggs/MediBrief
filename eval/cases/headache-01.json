@@ -1,0 +1,138 @@
+{
+  "id": "headache-01",
+  "description": "One-sided headaches with nausea and light sensitivity",
+  "expectedCategory": "headache",
+  "patient": {
+    "name": "Eval Priya",
+    "age": 30,
+    "gender": "Female",
+    "knownConditions": null
+  },
+  "transcript": "I get headaches on one side of my head, about twice a month, for the last year. Bright light makes it worse and I feel like vomiting.",
+  "reports": [
+    {
+      "kind": "prescription",
+      "source": "Dr. A. Khan, MBBS",
+      "date": "12-06-2026",
+      "lines": [
+        "1. Tab. Naproxen 250 mg - SOS when headache"
+      ],
+      "expectedMedications": [
+        "Naproxen"
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "how long",
+        "last",
+        "duration",
+        "hours"
+      ],
+      "answer": "Each headache lasts most of the day, around 8 hours."
+    },
+    {
+      "keywords": [
+        "vision",
+        "see",
+        "eye"
+      ],
+      "answer": "Sometimes I see zigzag lines before it starts."
+    },
+    {
+      "keywords": [
+        "sleep",
+        "screen"
+      ],
+      "answer": "I sleep 6 hours and use the laptop a lot for work."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking",
+        "help"
+      ],
+      "answer": "Naproxen helps a little."
+    },
+    {
+      "keywords": [
+        "blood pressure"
+      ],
+      "answer": "My blood pressure is normal."
+    },
+    {
+      "keywords": [
+        "family",
+        "mother",
+        "father"
+      ],
+      "answer": "My mother also gets similar headaches."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I don't know.",
+  "expectedFacts": [
+    {
+      "fact": "One-sided",
+      "any": [
+        "one side"
+      ]
+    },
+    {
+      "fact": "Twice a month",
+      "any": [
+        "twice a month",
+        "2 times a month"
+      ]
+    },
+    {
+      "fact": "Light sensitivity",
+      "any": [
+        "light"
+      ]
+    },
+    {
+      "fact": "Nausea",
+      "any": [
+        "vomit",
+        "nausea"
+      ]
+    },
+    {
+      "fact": "Naproxen",
+      "any": [
+        "naproxen"
+      ]
+    },
+    {
+      "fact": "Visual aura",
+      "any": [
+        "zigzag",
+        "lines"
+      ]
+    }
+  ]
+}

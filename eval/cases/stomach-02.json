@@ -1,0 +1,143 @@
+{
+  "id": "stomach-02",
+  "description": "Right lower abdominal pain with vomiting, raised WBC",
+  "expectedCategory": "stomach-pain",
+  "patient": {
+    "name": "Eval Vikram",
+    "age": 40,
+    "gender": "Male",
+    "knownConditions": null
+  },
+  "transcript": "Since two days I have pain in the right lower side of my stomach. I vomited twice today and I feel feverish.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Complete Blood Count",
+      "source": "Sunrise Diagnostics",
+      "date": "10-11-2026",
+      "rows": [
+        [
+          "Haemoglobin",
+          "15.0",
+          "g/dL",
+          "13.0 - 17.0",
+          ""
+        ],
+        [
+          "Total WBC Count",
+          "13500",
+          "cells/cu mm",
+          "4000 - 11000",
+          "H"
+        ],
+        [
+          "Neutrophils",
+          "82",
+          "%",
+          "40 - 75",
+          "H"
+        ]
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "constant",
+        "come and go",
+        "continuous"
+      ],
+      "answer": "The pain is constant and getting worse."
+    },
+    {
+      "keywords": [
+        "stool",
+        "motion",
+        "constipat",
+        "loose"
+      ],
+      "answer": "No loose motions. I have not passed stool today."
+    },
+    {
+      "keywords": [
+        "eat",
+        "appetite",
+        "food"
+      ],
+      "answer": "I don't feel like eating."
+    },
+    {
+      "keywords": [
+        "temperature",
+        "how high"
+      ],
+      "answer": "Temperature was 100 F."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking"
+      ],
+      "answer": "I took one antacid tablet."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I am not sure.",
+  "expectedFacts": [
+    {
+      "fact": "Right lower abdominal pain",
+      "any": [
+        "right lower",
+        "lower right"
+      ]
+    },
+    {
+      "fact": "2 days",
+      "any": [
+        "2 days",
+        "two days"
+      ]
+    },
+    {
+      "fact": "Vomiting",
+      "any": [
+        "vomit"
+      ]
+    },
+    {
+      "fact": "WBC 13500",
+      "any": [
+        "13500",
+        "13,500"
+      ]
+    },
+    {
+      "fact": "Neutrophils 82%",
+      "any": [
+        "82"
+      ]
+    }
+  ]
+}

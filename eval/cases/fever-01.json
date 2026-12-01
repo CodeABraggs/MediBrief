@@ -1,0 +1,142 @@
+{
+  "id": "fever-01",
+  "description": "Short fever with chills, mildly raised WBC",
+  "expectedCategory": "fever",
+  "patient": {
+    "name": "Eval Arjun",
+    "age": 34,
+    "gender": "Male",
+    "knownConditions": null
+  },
+  "transcript": "I have had fever for the last three days. It comes and goes, mostly at night, and I get chills when it starts. I feel weak and my body aches.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Complete Blood Count",
+      "source": "Sunrise Diagnostics",
+      "date": "07-11-2026",
+      "rows": [
+        [
+          "Haemoglobin",
+          "14.1",
+          "g/dL",
+          "13.0 - 17.0",
+          ""
+        ],
+        [
+          "Total WBC Count",
+          "11900",
+          "cells/cu mm",
+          "4000 - 11000",
+          "H"
+        ],
+        [
+          "Platelet Count",
+          "2.1",
+          "lakh/cu mm",
+          "1.5 - 4.5",
+          ""
+        ]
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "temperature",
+        "how high",
+        "highest"
+      ],
+      "answer": "The highest was 102 F."
+    },
+    {
+      "keywords": [
+        "cough",
+        "cold",
+        "throat",
+        "nose"
+      ],
+      "answer": "No cough or cold."
+    },
+    {
+      "keywords": [
+        "urine",
+        "urinat"
+      ],
+      "answer": "No burning while passing urine."
+    },
+    {
+      "keywords": [
+        "rash",
+        "spots"
+      ],
+      "answer": "No rash."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking"
+      ],
+      "answer": "I took paracetamol 650 mg two times a day."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I am not sure.",
+  "expectedFacts": [
+    {
+      "fact": "Fever for 3 days",
+      "any": [
+        "3 days",
+        "three days"
+      ]
+    },
+    {
+      "fact": "Chills",
+      "any": [
+        "chill",
+        "shiver"
+      ]
+    },
+    {
+      "fact": "Max temperature 102 F",
+      "any": [
+        "102"
+      ]
+    },
+    {
+      "fact": "Paracetamol taken",
+      "any": [
+        "paracetamol"
+      ]
+    },
+    {
+      "fact": "WBC 11900 high",
+      "any": [
+        "11900",
+        "11,900"
+      ]
+    }
+  ]
+}

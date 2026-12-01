@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The development backend runs on plain HTTP on your own computer / Wi-Fi.
+  Cleartext is allowed for this college-project build only.
+  A real deployment must use HTTPS and remove this.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

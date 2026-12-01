@@ -1,0 +1,44 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from './api';
+import type { QueueItem } from './types';
+
+export function useVisitRecords(refreshMs?: number) {
+  const [records, setRecords] = useState<QueueItem[]>();
+  const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const request = useRef(0);
+
+  const load = useCallback(async () => {
+    const current = ++request.current;
+    setLoading(true);
+    try {
+      const data = await api.queue({});
+      if (request.current !== current) return;
+      setRecords(data);
+      setError(undefined);
+    } catch (err) {
+      if (request.current === current) setError(err instanceof Error ? err.message : 'Could not load visits.');
+    } finally {
+      if (request.current === current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const timer = refreshMs ? setInterval(load, refreshMs) : undefined;
+    return () => {
+      request.current++;
+      clearInterval(timer);
+    };
+  }, [load, refreshMs]);
+
+  return { records, error, loading, load };
+}
+
+export function newestFirst(a: QueueItem, b: QueueItem) {
+  return Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.visitId - a.visitId;
+}
+
+export function patientName(record: QueueItem) {
+  return record.patientName || `Patient #${record.patientId}`;
+}

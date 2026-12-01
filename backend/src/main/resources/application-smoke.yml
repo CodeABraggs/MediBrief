@@ -1,0 +1,5 @@
+# Profile "smoke" (use together with "dev"): runs one full synthetic visit with the
+# real AI keys, prints the result and exits. See SmokeTestRunner.
+spring:
+  main:
+    web-application-type: none

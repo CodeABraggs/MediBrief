@@ -1,0 +1,39 @@
+# Tests use an in-memory H2 database in MySQL mode, so they run without MySQL.
+# The same Flyway migrations run against it.
+spring:
+  datasource:
+    url: jdbc:h2:mem:medibrief;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+
+app:
+  jwt:
+    secret: test-only-secret-that-is-at-least-32-characters-long
+  storage:
+    root: ./target/test-storage
+  visit:
+    report-wait-seconds: 5
+
+# Tests never call a real AI service: the agents' chat models are replaced by mocks.
+# Dummy keys pin the settings so tests do not depend on the developer's backend/.env.
+ai:
+  providers:
+    groq:
+      api-key: test-groq-key
+      tokens-per-minute: 1000000
+    gemini:
+      api-key: test-gemini-key
+  agents:
+    transcription:
+      model: test-whisper
+    report-extraction:
+      model: test-vision
+    summary:
+      model: test-summary
+    follow-up:
+      model: test-follow-up
+      max-questions: 3
+    formatter:
+      model: test-formatter
+  retry:
+    backoff-seconds: 0,0,0

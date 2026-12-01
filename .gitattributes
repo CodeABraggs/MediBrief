@@ -1,0 +1,5 @@
+* text=auto
+/backend/mvnw text eol=lf
+/patient-app/gradlew text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

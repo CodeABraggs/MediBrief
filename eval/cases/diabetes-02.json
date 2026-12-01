@@ -1,0 +1,178 @@
+{
+  "id": "diabetes-02",
+  "description": "Diabetes follow-up with early kidney changes",
+  "expectedCategory": "diabetes-follow-up",
+  "patient": {
+    "name": "Eval Lata",
+    "age": 50,
+    "gender": "Female",
+    "knownConditions": "Type 2 diabetes for 8 years"
+  },
+  "transcript": "This is my regular diabetes follow-up. I feel okay. I want to show my new reports.",
+  "reports": [
+    {
+      "kind": "lab",
+      "title": "Diabetes and Kidney Panel",
+      "source": "CarePlus Labs",
+      "date": "04-11-2026",
+      "rows": [
+        [
+          "HbA1c",
+          "7.1",
+          "%",
+          "4.0 - 5.6",
+          "H"
+        ],
+        [
+          "Serum Creatinine",
+          "1.4",
+          "mg/dL",
+          "0.6 - 1.1",
+          "H"
+        ],
+        [
+          "Urine Microalbumin",
+          "45",
+          "mg/L",
+          "< 30",
+          "H"
+        ]
+      ]
+    },
+    {
+      "kind": "prescription",
+      "source": "Dr. K. Iyer, MD",
+      "date": "02-05-2026",
+      "lines": [
+        "1. Tab. Metformin 1000 mg - 1-0-1",
+        "2. Tab. Sitagliptin 100 mg - 1-0-0"
+      ],
+      "expectedMedications": [
+        "Metformin",
+        "Sitagliptin"
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "keywords": [
+        "miss",
+        "forget",
+        "dose"
+      ],
+      "answer": "I don't miss doses."
+    },
+    {
+      "keywords": [
+        "home",
+        "check",
+        "reading",
+        "glucometer"
+      ],
+      "answer": "Home fasting sugar is around 130."
+    },
+    {
+      "keywords": [
+        "low sugar",
+        "sweat",
+        "shak",
+        "dizz"
+      ],
+      "answer": "No low sugar episodes."
+    },
+    {
+      "keywords": [
+        "swell",
+        "leg",
+        "foam"
+      ],
+      "answer": "Some swelling in my ankles in the evening."
+    },
+    {
+      "keywords": [
+        "feet",
+        "foot",
+        "numb",
+        "tingl"
+      ],
+      "answer": "No tingling."
+    },
+    {
+      "keywords": [
+        "eye",
+        "vision"
+      ],
+      "answer": "My last eye check-up was last year, it was normal."
+    },
+    {
+      "keywords": [
+        "medicine",
+        "tablet",
+        "taken",
+        "taking",
+        "pressure"
+      ],
+      "answer": "Only metformin and sitagliptin."
+    },
+    {
+      "keywords": [
+        "allerg"
+      ],
+      "answer": "No, I am not allergic to anything."
+    },
+    {
+      "keywords": [
+        "travel"
+      ],
+      "answer": "No, I have not travelled anywhere."
+    },
+    {
+      "keywords": [
+        "anyone",
+        "family",
+        "home",
+        "similar"
+      ],
+      "answer": "No, nobody else at home is sick."
+    }
+  ],
+  "defaultAnswer": "I am not sure.",
+  "expectedFacts": [
+    {
+      "fact": "HbA1c 7.1",
+      "any": [
+        "7.1"
+      ]
+    },
+    {
+      "fact": "Creatinine 1.4 high",
+      "any": [
+        "1.4"
+      ]
+    },
+    {
+      "fact": "Microalbumin 45",
+      "any": [
+        "45"
+      ]
+    },
+    {
+      "fact": "Metformin",
+      "any": [
+        "metformin"
+      ]
+    },
+    {
+      "fact": "Sitagliptin",
+      "any": [
+        "sitagliptin"
+      ]
+    },
+    {
+      "fact": "Ankle swelling",
+      "any": [
+        "swell"
+      ]
+    }
+  ]
+}
