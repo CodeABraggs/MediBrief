@@ -40,7 +40,7 @@ class TokenGuardTest {
         TokenGuard.Reservation r = guard.reserve("groq", 3000);
         guard.recordActual("groq", r, 1000); // the call really used fewer tokens
         guard.reserve("groq", 5000);         // 1000 + 5000 fits
-        assertThat(guard.reserve("gemini", 100_000)).isNull(); // no limit configured for gemini
+        assertThat(guard.reserve("deepseek", 100_000)).isNull(); // no limit configured for DeepSeek
         assertThat(waits).isEmpty();
     }
 }

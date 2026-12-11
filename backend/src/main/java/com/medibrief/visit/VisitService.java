@@ -2,12 +2,17 @@ package com.medibrief.visit;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.core.io.Resource;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.medibrief.caselog.CaseEntry;
@@ -18,8 +23,10 @@ import com.medibrief.config.AiProperties;
 import com.medibrief.report.ReportService;
 import com.medibrief.storage.FileTypeDetector;
 import com.medibrief.storage.FileTypeDetector.FileType;
+import com.medibrief.storage.StorageService;
 import com.medibrief.transcription.TranscriptionService;
 import com.medibrief.user.Role;
+import com.medibrief.user.PatientHealthHistory;
 import com.medibrief.user.User;
 import com.medibrief.user.UserRepository;
 import com.medibrief.agents.QaPair;
@@ -30,6 +37,8 @@ import com.medibrief.visit.dto.ReviewDtos.ReviewAnswer;
 import com.medibrief.visit.dto.ReviewDtos.ReviewDto;
 import com.medibrief.visit.dto.ReviewDtos.SubmitRequest;
 import com.medibrief.visit.dto.VisitDto;
+import com.medibrief.visit.dto.VisitDto.PreviousIntake;
+import com.medibrief.visit.dto.VisitSummary;
 
 /**
  * Patient-facing visit operations: input checks and ownership rules live here;
@@ -47,12 +56,14 @@ public class VisitService {
     private final CaseLogService caseLog;
     private final VisitOrchestrator orchestrator;
     private final TranscriptionService transcriptionService;
+    private final StorageService storage;
+    private final PatientHealthHistory healthHistory;
     private final int configMaxQuestions;
 
     public VisitService(VisitRepository visitRepository, UserRepository userRepository,
                         ReportService reportService, ReportRepository reportRepository, CaseLogService caseLog,
                         VisitOrchestrator orchestrator, TranscriptionService transcriptionService,
-                        AiProperties ai) {
+                        StorageService storage, PatientHealthHistory healthHistory, AiProperties ai) {
         this.visitRepository = visitRepository;
         this.userRepository = userRepository;
         this.reportService = reportService;
@@ -60,16 +71,18 @@ public class VisitService {
         this.caseLog = caseLog;
         this.orchestrator = orchestrator;
         this.transcriptionService = transcriptionService;
+        this.storage = storage;
+        this.healthHistory = healthHistory;
         this.configMaxQuestions = ai.agents().followUp().maxQuestions();
     }
 
-    /**
-     * Creates a visit and runs the intake (transcribe, summarise, first question).
-     * The patient either records audio or (for testing / patients who prefer typing)
-     * sends the description as text.
-     */
-    public VisitDto createVisit(Long patientId, Long doctorId, MultipartFile audio, String typedDescription,
-                                List<Long> reportIds) {
+    /** Creates a visit from a new description or a previous intake owned by the patient. */
+    public VisitDto createVisit(Long patientId, Long doctorId, List<MultipartFile> audio, String typedDescription,
+                                List<Long> reportIds, Long previousVisitId, Boolean includeCurrentProfile,
+                                List<Long> healthHistoryIds, UUID clientDraftId) {
+        String draftKey = clientDraftId == null ? null : clientDraftId.toString();
+        Visit existing = existingDraft(patientId, draftKey);
+        if (existing != null) return toDto(existing);
         User doctor = userRepository.findById(doctorId)
                 .filter(u -> u.getRole() == Role.DOCTOR)
                 .orElseThrow(() -> ApiException.badRequest("Please choose a valid doctor"));
@@ -79,26 +92,73 @@ public class VisitService {
             reportService.getOwnedReport(patientId, reportId); // 404 if not the patient's own report
         }
 
-        boolean hasAudio = audio != null && !audio.isEmpty();
+        List<MultipartFile> recordings = audio == null ? List.of() : audio;
+        boolean hasAudio = !recordings.isEmpty();
         boolean hasText = typedDescription != null && !typedDescription.isBlank();
-        if (hasAudio == hasText) {
-            throw ApiException.badRequest("Please send either a voice recording or a typed description");
+        if ((hasAudio ? 1 : 0) + (hasText ? 1 : 0) + (previousVisitId == null ? 0 : 1) != 1) {
+            throw ApiException.badRequest("Choose one description: a recording, typed text, or an earlier visit");
         }
-        byte[] audioBytes = null;
-        FileType audioType = null;
+        var selectedHistories = healthHistory.select(patientId, healthHistoryIds);
+        List<String> recordingPaths = List.of();
+        String description = hasText ? typedDescription : "";
         if (hasAudio) {
-            audioBytes = readBytes(audio);
-            audioType = FileTypeDetector.detectAudio(audioBytes);
-            if (audioType == null) {
-                throw ApiException.badRequest("Unsupported audio format. Please record again.");
+            recordingPaths = storeRecordings(patientId, recordings);
+        } else if (previousVisitId != null) {
+            Visit source = loadOwned(patientId, previousVisitId);
+            if (source.isIntakeRetryBlocked()) {
+                throw ApiException.badRequest("This visit has no usable recording to reuse");
+            }
+            recordingPaths = source.getIntakeRecordingPaths();
+            description = previousDescription(source);
+            if (description.isBlank() && recordingPaths.isEmpty()) {
+                throw ApiException.badRequest("This visit has no description to reuse");
             }
         } else if (typedDescription.length() > MAX_TYPED_TRANSCRIPT) {
             throw ApiException.badRequest("The description is too long");
         }
 
-        Visit visit = visitRepository.save(new Visit(patientId, doctor.getId(), configMaxQuestions, uniqueReportIds));
-        orchestrator.startIntake(visit.getId(), audioBytes, audioType, typedDescription);
+        Visit draft = new Visit(patientId, doctor.getId(), configMaxQuestions, uniqueReportIds, recordingPaths, previousVisitId);
+        draft.setClientDraftId(draftKey);
+        Visit visit;
+        try {
+            visit = visitRepository.save(draft);
+        } catch (DataIntegrityViolationException e) {
+            existing = existingDraft(patientId, draftKey);
+            if (existing != null) return toDto(existing);
+            throw e;
+        }
+        if (includeCurrentProfile != null || !selectedHistories.isEmpty()) {
+            orchestrator.snapshotSelectedHealth(visit, Boolean.TRUE.equals(includeCurrentProfile), selectedHistories);
+        }
+        orchestrator.startSavedIntake(visit.getId(), description);
         return toDto(loadOwned(patientId, visit.getId()));
+    }
+
+    private Visit existingDraft(Long patientId, String draftKey) {
+        if (draftKey == null) return null;
+        Visit existing = visitRepository.findByPatientIdAndClientDraftId(patientId, draftKey).orElse(null);
+        if (existing != null && existing.getDiscardedAt() != null) throw ApiException.conflict("This draft was discarded");
+        return existing;
+    }
+
+    private List<String> storeRecordings(Long patientId, List<MultipartFile> recordings) {
+        List<FileType> types = new ArrayList<>();
+        for (int index = 0; index < recordings.size(); index++) {
+            try (var input = recordings.get(index).getInputStream()) {
+                FileType type = FileTypeDetector.detectAudio(input.readNBytes(12));
+                if (type == null) {
+                    throw ApiException.badRequest("Audio file " + (index + 1) + " is empty or uses an unsupported format");
+                }
+                types.add(type);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not read audio upload", e);
+            }
+        }
+        List<String> paths = new ArrayList<>();
+        for (int index = 0; index < recordings.size(); index++) {
+            paths.add(storage.store("visit-recordings", patientId, readBytes(recordings.get(index)), types.get(index).extension()));
+        }
+        return paths;
     }
 
     /** The patient answers the pending question, by text or by voice. */
@@ -143,8 +203,12 @@ public class VisitService {
         List<ReportDto> reports = reportRepository.findAllById(visit.getReportIds()).stream()
                 .map(ReportDto::from).toList();
         String doctorName = userRepository.findById(visit.getDoctorId()).map(User::getFullName).orElse(null);
-        return new ReviewDto(visitId, doctorName, orchestrator.currentDescription(visitId), answers, reports,
-                visit.getStatus() == VisitStatus.REVIEW);
+        var context = orchestrator.patientContextForVisit(visit);
+        List<String> sharedHealthHistory = new ArrayList<>();
+        if (context.hasCurrentHistory()) sharedHealthHistory.add("Current health profile");
+        context.healthHistoryVersions().forEach(version -> sharedHealthHistory.add(version.label()));
+        return new ReviewDto(visitId, doctorName, orchestrator.currentDescription(visitId), answers, reports, sharedHealthHistory,
+                visit.getIntakeRecordingPaths().size(), visit.getStatus() == VisitStatus.REVIEW);
     }
 
     /** The patient submits the visit to the doctor, with any corrections from the review page. */
@@ -152,6 +216,10 @@ public class VisitService {
         Visit visit = loadOwned(patientId, visitId);
         if (visit.getStatus() != VisitStatus.REVIEW) {
             throw ApiException.conflict("This visit is not waiting for your review");
+        }
+        if (request != null && request.description() != null
+                && request.description().length() > Math.max(MAX_TYPED_TRANSCRIPT, orchestrator.currentDescription(visitId).length())) {
+            throw ApiException.badRequest("The edited description is too long");
         }
         Map<Integer, String> answers = new HashMap<>();
         if (request != null && request.answers() != null) {
@@ -164,11 +232,61 @@ public class VisitService {
     }
 
     public List<VisitDto> listForPatient(Long patientId) {
-        return visitRepository.findByPatientIdOrderByCreatedAtDesc(patientId).stream().map(this::toDto).toList();
+        return visitRepository.findByPatientIdAndDiscardedAtIsNullOrderByCreatedAtDesc(patientId).stream()
+                .map(this::toDto).toList();
+    }
+
+    public void discardDraft(Long patientId, Long visitId) {
+        if (visitRepository.discardDraft(visitId, patientId, Instant.now()) != 0) return;
+        Visit visit = visitRepository.findById(visitId).filter(v -> v.getPatientId().equals(patientId))
+                .orElseThrow(() -> ApiException.notFound("Visit not found"));
+        if (visit.getDiscardedAt() == null) throw ApiException.conflict("This visit has already been submitted");
     }
 
     public VisitDto getForPatient(Long patientId, Long visitId) {
         return toDto(loadOwned(patientId, visitId));
+    }
+
+    public VisitSummary summary(Long patientId, Long visitId) {
+        Visit visit = loadOwned(patientId, visitId);
+        if (visit.getStatus() != VisitStatus.READY) {
+            throw ApiException.conflict("The visit summary is still being prepared");
+        }
+        return caseLog.getLatest(visitId, CaseEntryType.FINAL_SUMMARY)
+                .map(entry -> VisitSummary.from(entry.getContent(), visit.getWarnings()))
+                .orElseThrow(() -> ApiException.notFound("Visit summary not found"));
+    }
+
+    public List<PreviousIntake> previousIntakes(Long patientId) {
+        return visitRepository.findByPatientIdAndDiscardedAtIsNullOrderByCreatedAtDesc(patientId).stream()
+                .filter(visit -> !visit.isIntakeRetryBlocked())
+                .map(visit -> {
+                    int count = visit.getIntakeRecordingPaths().size();
+                    return new PreviousIntake(visit.getId(), visit.getCreatedAt(), previousDescription(visit), count > 0, count);
+                })
+                .filter(intake -> intake.hasRecording() || !intake.description().isBlank())
+                .toList();
+    }
+
+    public record Recording(Resource content, String contentType) {
+    }
+
+    public Recording recording(Long patientId, Long visitId, int number) {
+        List<String> paths = loadOwned(patientId, visitId).getIntakeRecordingPaths();
+        if (number < 1 || number > paths.size()) throw ApiException.notFound("Recording not found");
+        Resource content = storage.load(paths.get(number - 1));
+        try (var stream = content.getInputStream()) {
+            FileType type = FileTypeDetector.detectAudio(stream.readNBytes(12));
+            if (type == null) throw ApiException.notFound("Recording unavailable");
+            return new Recording(content, type.mimeType());
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not open the recording", e);
+        }
+    }
+
+    private String previousDescription(Visit visit) {
+        return visit.getIntakeRecordingPaths().isEmpty() ? orchestrator.currentDescription(visit.getId())
+                : caseLog.getLatest(visit.getId(), CaseEntryType.TRANSCRIPT).map(CaseEntry::getContent).orElse("");
     }
 
     /** The question waiting for an answer: the last case-log entry, if it is a QUESTION. */
@@ -188,7 +306,7 @@ public class VisitService {
 
     private Visit loadOwned(Long patientId, Long visitId) {
         return visitRepository.findById(visitId)
-                .filter(v -> v.getPatientId().equals(patientId))
+                .filter(v -> v.getPatientId().equals(patientId) && v.getDiscardedAt() == null)
                 .orElseThrow(() -> ApiException.notFound("Visit not found"));
     }
 
@@ -200,7 +318,7 @@ public class VisitService {
                 pending != null && pending.getType() == CaseEntryType.CLARIFICATION_QUESTION,
                 v.getFailureReason(),
                 orchestrator.canResume(v),
-                caseLog.getLatest(v.getId(), CaseEntryType.SUBMITTED).isPresent(),
+                v.getSubmittedAt() != null, v.getClientDraftId(),
                 v.getCreatedAt(), v.getUpdatedAt());
     }
 

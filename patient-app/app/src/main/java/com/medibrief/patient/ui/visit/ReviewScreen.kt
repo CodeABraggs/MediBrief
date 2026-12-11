@@ -16,7 +16,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -27,24 +29,33 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.medibrief.patient.data.AnswerChange
 import com.medibrief.patient.data.AppException
 import com.medibrief.patient.data.Repository
+import com.medibrief.patient.data.Report
 import com.medibrief.patient.data.Review
+import com.medibrief.patient.data.ReviewEdits
 import com.medibrief.patient.data.SubmitRequest
 import com.medibrief.patient.data.Visit
 import com.medibrief.patient.ui.components.BigButton
+import com.medibrief.patient.ui.components.AudioPreview
+import com.medibrief.patient.ui.components.AudioPreviewDialog
 import com.medibrief.patient.ui.components.ErrorMessage
 import com.medibrief.patient.ui.components.InfoCard
 import com.medibrief.patient.ui.components.ScreenScaffold
 import com.medibrief.patient.ui.components.SecondaryText
 import com.medibrief.patient.ui.components.StepIndicator
 import com.medibrief.patient.ui.components.Waiting
-import com.medibrief.patient.ui.reports.reportTitle
+import com.medibrief.patient.ui.reports.ReportPreviewDialog
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /**
  * The last page: the patient sees everything they told us (their description, their documents
  * and every answer), can change any of it, and then submits it to the doctor.
  */
 class ReviewViewModel(private val repository: Repository, private val visitId: Long) : ViewModel() {
+    private val drafts = repository.intakeDraftStore()?.stages(visitId)
     var review by mutableStateOf<Review?>(null)
         private set
     var visit by mutableStateOf<Visit?>(null)
@@ -59,17 +70,42 @@ class ReviewViewModel(private val repository: Repository, private val visitId: L
 
     init {
         load()
+        viewModelScope.launch {
+            snapshotFlow {
+                val submitted = visit?.submitted == true
+                val edits = if (review?.editable == true && !submitted) ReviewEdits(description, answers.toMap()) else null
+                submitted to edits
+            }.collect { (submitted, edits) ->
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (edits != null) drafts?.review?.save(edits)
+                        else if (submitted) drafts?.discard()
+                    }
+                } catch (_: IOException) {
+                    error = "Could not save your review edits on this device."
+                }
+            }
+        }
     }
 
     fun load() = viewModelScope.launch {
         error = null
         try {
-            visit = repository.visit(visitId)
+            var latest = repository.visit(visitId)
+            visit = latest
+            while (latest.status == "FORMATTING") {
+                delay(3000)
+                latest = repository.visit(visitId)
+                visit = latest
+            }
             val r = repository.review(visitId)
-            review = r
-            description = r.description
+            val edits = withContext(Dispatchers.IO) {
+                if (r.editable && !latest.submitted) drafts?.review?.load() else null
+            }
+            description = edits?.description ?: r.description
             answers.clear()
-            r.answers.forEach { answers[it.number] = it.answer.orEmpty() }
+            r.answers.forEach { answers[it.number] = edits?.answers?.get(it.number) ?: it.answer.orEmpty() }
+            review = r
         } catch (e: AppException) {
             error = e.message
         }
@@ -125,34 +161,42 @@ fun ReviewScreen(repository: Repository, visitId: Long, onBack: () -> Unit, onSu
     }
 
     ScreenScaffold(title = "Check and submit", onBack = if (vm.submitting) null else onBack) {
-        StepIndicator(5)
+        StepIndicator(7)
         when {
             vm.submitting -> {
                 Text("Sending to your doctor…", style = MaterialTheme.typography.headlineSmall)
                 Waiting("Preparing a summary in your doctor's format. This can take up to a minute.")
                 SecondaryText("Please keep the app open.")
             }
+            visit?.status == "FORMATTING" -> Waiting("Preparing the summary for your doctor…")
             visit?.status == "FAILED" -> {
                 ErrorMessage("Sorry, something went wrong while preparing the summary.")
                 visit.failureReason?.let { SecondaryText(it) }
-                if (visit.canRetry) BigButton("↻  Try again", onClick = vm::retry)
+                if (visit.canRetry) BigButton("Retry AI summary", onClick = vm::retry)
             }
             review == null -> if (vm.error == null) Waiting("Loading…")
             !review.editable -> SecondaryText("This visit has already been sent to the doctor.")
-            else -> ReviewForm(vm, review)
+            else -> ReviewForm(vm, review, repository)
         }
         vm.error?.let { ErrorMessage(it) }
     }
 }
 
 @Composable
-private fun ReviewForm(vm: ReviewViewModel, review: Review) {
+private fun ReviewForm(vm: ReviewViewModel, review: Review, repository: Repository) {
+    var documentPreview by remember { mutableStateOf<Report?>(null) }
+    var audioPreview by remember { mutableStateOf(false) }
     InfoCard("Please check what you told us. You can change anything before it goes to " +
         "${review.doctorName ?: "the doctor"}.")
 
     SectionTitle("What you told us")
     EditableText(label = "Your problem", value = vm.description, minLines = 4,
-        onChange = { vm.description = it.take(5000) })
+        onChange = { if (it.length <= maxOf(5000, review.description.length)) vm.description = it })
+    if (review.recordingCount > 0) {
+        TextButton(onClick = { audioPreview = true }) {
+            Text(if (review.recordingCount == 1) "Listen to recording" else "Listen to recordings")
+        }
+    }
 
     SectionTitle("Your documents (${review.reports.size})")
     if (review.reports.isEmpty()) {
@@ -161,11 +205,18 @@ private fun ReviewForm(vm: ReviewViewModel, review: Review) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 review.reports.forEach { r ->
-                    Text("📄  ${reportTitle(r)} · ${r.reportDate ?: r.uploadedAt.take(10)}",
-                        style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.originalFilename, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { documentPreview = r }) { Text("Preview") }
+                    }
                 }
             }
         }
+    }
+
+    if (review.sharedHealthHistory.isNotEmpty()) {
+        SectionTitle("Shared health history")
+        review.sharedHealthHistory.forEach { SecondaryText(it) }
     }
 
     SectionTitle("Your answers (${review.answers.size})")
@@ -177,6 +228,10 @@ private fun ReviewForm(vm: ReviewViewModel, review: Review) {
 
     BigButton("✓  Submit to ${review.doctorName ?: "the doctor"}", onClick = vm::submit, enabled = vm.canSubmit)
     SecondaryText("After you submit, the doctor reads a short summary before seeing you.")
+
+    documentPreview?.let { ReportPreviewDialog(repository, it, onClose = { documentPreview = null }) }
+    if (audioPreview) AudioPreviewDialog(repository, AudioPreview.Visit(review.visitId, review.recordingCount),
+        onClose = { audioPreview = false })
 }
 
 @Composable

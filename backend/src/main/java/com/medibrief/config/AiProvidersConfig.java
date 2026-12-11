@@ -32,7 +32,7 @@ import com.medibrief.ai.ProviderErrorHandler;
 /**
  * Builds the AI clients from the "ai:" section of application.yml.
  *
- * Groq and Gemini both offer OpenAI-compatible APIs, so each agent gets Spring AI's
+ * Groq and DeepSeek offer OpenAI-compatible APIs, so each agent gets Spring AI's
  * OpenAI client pointed at its own provider (base URL + key) with its own model and
  * options. Agents receive their client by name, e.g. {@code @Qualifier("summaryChatClient")}.
  *
@@ -67,6 +67,11 @@ public class AiProvidersConfig {
     }
 
     @Bean
+    public ChatModel reportExtractionFallbackChatModel() {
+        return chatModel(ai.agents().reportExtractionFallback(), 0.0);
+    }
+
+    @Bean
     public ChatModel summaryChatModel() {
         return chatModel(ai.agents().summary(), 0.2);
     }
@@ -74,6 +79,11 @@ public class AiProvidersConfig {
     @Bean
     public ChatModel followUpChatModel() {
         return chatModel(ai.agents().followUp(), 0.2);
+    }
+
+    @Bean
+    public ChatModel followUpFallbackChatModel() {
+        return chatModel(ai.agents().followUpFallback(), 0.2);
     }
 
     @Bean
@@ -87,12 +97,23 @@ public class AiProvidersConfig {
     }
 
     @Bean
+    public ChatClient reportExtractionFallbackChatClient(
+            @Qualifier("reportExtractionFallbackChatModel") ChatModel model) {
+        return ChatClient.create(model);
+    }
+
+    @Bean
     public ChatClient summaryChatClient(@Qualifier("summaryChatModel") ChatModel model) {
         return ChatClient.create(model);
     }
 
     @Bean
     public ChatClient followUpChatClient(@Qualifier("followUpChatModel") ChatModel model) {
+        return ChatClient.create(model);
+    }
+
+    @Bean
+    public ChatClient followUpFallbackChatClient(@Qualifier("followUpFallbackChatModel") ChatModel model) {
         return ChatClient.create(model);
     }
 
@@ -126,11 +147,15 @@ public class AiProvidersConfig {
     // ---- helpers ----
 
     private ChatModel chatModel(AiProperties.Agent agent, double temperature) {
+        return chatModel(agent, temperature, restClient());
+    }
+
+    ChatModel chatModel(AiProperties.Agent agent, double temperature, RestClient.Builder transport) {
         AiProperties.Provider provider = ai.provider(agent.provider());
         OpenAiApi.Builder api = OpenAiApi.builder()
                 .baseUrl(provider.baseUrl())
                 .apiKey(provider.apiKey())
-                .restClientBuilder(restClient())
+                .restClientBuilder(transport)
                 .responseErrorHandler(new ProviderErrorHandler(agent.provider()));
         if (provider.completionsPath() != null) {
             api.completionsPath(provider.completionsPath());
@@ -144,7 +169,10 @@ public class AiProvidersConfig {
         if (agent.maxOutputTokens() != null) {
             options.maxTokens(agent.maxOutputTokens());
         }
-        if (agent.reasoningEffort() != null && !agent.reasoningEffort().isBlank()) {
+        if ("deepseek".equals(agent.provider())) {
+            // Use the budget for the JSON response, including when retrying an empty response.
+            options.extraBody(Map.of("thinking", Map.of("type", "disabled")));
+        } else if (agent.reasoningEffort() != null && !agent.reasoningEffort().isBlank()) {
             options.reasoningEffort(agent.reasoningEffort());
         }
         return OpenAiChatModel.builder()
@@ -166,8 +194,10 @@ public class AiProvidersConfig {
         Map<String, AiProperties.Agent> m = new LinkedHashMap<>();
         m.put("transcription", ai.agents().transcription());
         m.put("report-extraction", ai.agents().reportExtraction());
+        m.put("report-extraction-fallback", ai.agents().reportExtractionFallback());
         m.put("summary", ai.agents().summary());
         m.put("follow-up", ai.agents().followUp());
+        m.put("follow-up-fallback", ai.agents().followUpFallback());
         m.put("formatter", ai.agents().formatter());
         return m;
     }
@@ -176,7 +206,8 @@ public class AiProvidersConfig {
     private void checkKeys() {
         Map<String, TreeSet<String>> usedBy = new LinkedHashMap<>();
         agents().forEach((name, agent) -> {
-            if (agent == null || agent.provider() == null || agent.model() == null) {
+            if (agent == null || agent.provider() == null || agent.provider().isBlank()
+                    || agent.model() == null || agent.model().isBlank()) {
                 throw new IllegalStateException("AI agent '" + name + "' needs a provider and a model in application.yml");
             }
             usedBy.computeIfAbsent(agent.provider(), p -> new TreeSet<>()).add(name);

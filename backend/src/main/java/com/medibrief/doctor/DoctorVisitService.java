@@ -22,6 +22,8 @@ import com.medibrief.common.ApiException;
 import com.medibrief.doctor.TemplateCatalog.SummaryTemplate;
 import com.medibrief.doctor.dto.DoctorDtos.AgentLogDto;
 import com.medibrief.doctor.dto.DoctorDtos.CaseEntryDto;
+import com.medibrief.doctor.dto.DoctorDtos.Consultation;
+import com.medibrief.doctor.dto.DoctorDtos.ConsultationInput;
 import com.medibrief.doctor.dto.DoctorDtos.PatientInfo;
 import com.medibrief.doctor.dto.DoctorDtos.PreviewDto;
 import com.medibrief.doctor.dto.DoctorDtos.QueueItem;
@@ -43,8 +45,9 @@ import com.medibrief.visit.Visit;
 import com.medibrief.visit.VisitOrchestrator;
 import com.medibrief.visit.VisitRepository;
 import com.medibrief.visit.VisitStatus;
+import com.medibrief.visit.dto.VisitSummary;
 
-/** Doctor-facing reads. A doctor only ever sees visits assigned to them. */
+/** Doctor-facing operations for visits assigned to that doctor. */
 @Service
 public class DoctorVisitService {
 
@@ -58,13 +61,15 @@ public class DoctorVisitService {
     private final AgentLogService agentLogService;
     private final VisitOrchestrator orchestrator;
     private final TemplateCatalog templateCatalog;
+    private final ConsultationNoteRepository consultationNotes;
 
     public DoctorVisitService(VisitRepository visitRepository, UserRepository userRepository,
                               PatientProfileRepository patientProfileRepository,
                               DoctorProfileRepository doctorProfileRepository,
                               ReportRepository reportRepository, ReportService reportService,
                               CaseLogService caseLog, AgentLogService agentLogService,
-                              VisitOrchestrator orchestrator, TemplateCatalog templateCatalog) {
+                              VisitOrchestrator orchestrator, TemplateCatalog templateCatalog,
+                              ConsultationNoteRepository consultationNotes) {
         this.visitRepository = visitRepository;
         this.userRepository = userRepository;
         this.patientProfileRepository = patientProfileRepository;
@@ -75,17 +80,16 @@ public class DoctorVisitService {
         this.agentLogService = agentLogService;
         this.orchestrator = orchestrator;
         this.templateCatalog = templateCatalog;
+        this.consultationNotes = consultationNotes;
     }
 
-    /** The queue, optionally filtered by status and by the day the visit was created. */
+    /** The submitted queue, optionally filtered by status and day of submission. */
     @Transactional(readOnly = true)
     public List<QueueItem> queue(Long doctorId, VisitStatus status, LocalDate date) {
-        List<Visit> visits = status == null
-                ? visitRepository.findByDoctorIdOrderByCreatedAtDesc(doctorId)
-                : visitRepository.findByDoctorIdAndStatusOrderByCreatedAtDesc(doctorId, status);
+        List<Visit> visits = visitRepository.findSubmittedForDoctor(doctorId, status);
         if (date != null) {
             ZoneId zone = ZoneId.systemDefault();
-            visits = visits.stream().filter(v -> v.getCreatedAt().atZone(zone).toLocalDate().equals(date)).toList();
+            visits = visits.stream().filter(v -> v.getSubmittedAt().atZone(zone).toLocalDate().equals(date)).toList();
         }
 
         List<Long> patientIds = visits.stream().map(Visit::getPatientId).distinct().toList();
@@ -101,7 +105,7 @@ public class DoctorVisitService {
                     p == null ? null : p.getAge(), p == null ? null : p.getGender(),
                     v.getChiefComplaint(), v.getComplaintCategory(), v.getStatus(),
                     v.getWarnings() != null && !v.getWarnings().isBlank(),
-                    v.getCreatedAt(), v.getUpdatedAt());
+                    v.getCreatedAt(), v.getUpdatedAt(), v.getSubmittedAt());
         }).toList();
     }
 
@@ -120,10 +124,31 @@ public class DoctorVisitService {
                 .map(ReportDetailDto::from)
                 .toList();
 
+        Consultation consultation = consultationNotes.findFirstByVisitIdOrderByIdDesc(visitId)
+                .map(DoctorVisitService::toConsultation).orElse(null);
         return new VisitDetail(v.getId(), v.getStatus(), v.getComplaintCategory(), v.getChiefComplaint(),
-                v.getQuestionsAsked(), v.getMaxQuestions(), v.getFailureReason(), v.getCreatedAt(), v.getUpdatedAt(),
+                v.getQuestionsAsked(), v.getMaxQuestions(), v.getFailureReason(), orchestrator.canResume(v),
+                v.getCreatedAt(), v.getUpdatedAt(), v.getSubmittedAt(),
                 patientInfo(v, entries), finalSummary, v.getSummaryTemplateId(), warnings, transcript,
+                v.getIntakeSourceVisitId(), v.getStatus() == VisitStatus.READY ? VisitSummary.from(finalSummary, v.getWarnings()) : null,
+                consultation,
                 entries.stream().map(CaseEntryDto::from).toList(), reports);
+    }
+
+    @Transactional
+    public Consultation saveConsultation(Long doctorId, Long visitId, ConsultationInput input) {
+        loadForDoctor(doctorId, visitId);
+        ConsultationNote note = consultationNotes.save(new ConsultationNote(visitId, input.insights(), input.medicines()));
+        return toConsultation(note);
+    }
+
+    private static Consultation toConsultation(ConsultationNote note) {
+        return new Consultation(note.getInsights(), note.getMedicines(), note.getSavedAt());
+    }
+
+    public void retry(Long doctorId, Long visitId) {
+        loadForDoctor(doctorId, visitId);
+        orchestrator.resume(visitId);
     }
 
     /** The AI trace: every LLM call for this visit, plus the extraction of its reports. */
@@ -181,7 +206,7 @@ public class DoctorVisitService {
     /** Formats the doctor's most recent READY visit with one of the templates (nothing is saved). */
     public PreviewDto previewTemplate(Long doctorId, String templateId) {
         String draftTemplate = predefined(templateId).content();
-        Visit latest = visitRepository.findByDoctorIdAndStatusOrderByCreatedAtDesc(doctorId, VisitStatus.READY)
+        Visit latest = visitRepository.findSubmittedForDoctor(doctorId, VisitStatus.READY)
                 .stream().filter(v -> !"manual".equals(v.getSummaryTemplateId())).findFirst()
                 .orElseThrow(() -> ApiException.notFound("No completed visit yet to preview the template with"));
         String patientName = userRepository.findById(latest.getPatientId()).map(User::getFullName).orElse(null);
@@ -202,7 +227,7 @@ public class DoctorVisitService {
 
     private Visit loadForDoctor(Long doctorId, Long visitId) {
         return visitRepository.findById(visitId)
-                .filter(v -> v.getDoctorId().equals(doctorId))
+                .filter(v -> v.getDoctorId().equals(doctorId) && v.getSubmittedAt() != null)
                 .orElseThrow(() -> ApiException.notFound("Visit not found"));
     }
 
@@ -215,11 +240,11 @@ public class DoctorVisitService {
         var patient = orchestrator.patientContextForVisit(visit);
         if (entries.stream().noneMatch(entry -> entry.getType() == CaseEntryType.PATIENT_PROFILE)) {
             return new PatientInfo(visit.getPatientId(), patient.fullName(), patient.age(), patient.gender(),
-                    patient.knownConditions(), null, null, null, null);
+                    patient.knownConditions(), null, null, null, null, List.of());
         }
         return new PatientInfo(visit.getPatientId(), patient.fullName(), patient.age(), patient.gender(),
                 patient.knownConditions(), patient.place(), patient.medicalHistory(), patient.familyHistory(),
-                patient.otherHealthInfo());
+                patient.otherHealthInfo(), patient.healthHistoryVersions());
     }
 
     private static String latest(List<CaseEntry> entries, CaseEntryType type) {

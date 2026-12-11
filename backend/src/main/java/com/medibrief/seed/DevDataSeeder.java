@@ -31,10 +31,10 @@ import com.medibrief.user.UserRepository;
  * profile, so the demo works immediately. Runs only when the users table is empty.
  *
  * The seeded reports come with their extraction already filled in (matching the
- * drawn image), so the demo works even before an OpenAI key is configured.
+ * drawn image), so viewing demo reports does not require a vision call.
  * Reports uploaded through the app are always read by the real vision model.
  *
- * Logins (password for all: password123):
+ * Local demo logins are listed in the README:
  *   Doctors:  dr.mehta@medibrief.test, dr.iyer@medibrief.test
  *   Patients: 9000000001, 9000000002
  */
@@ -43,7 +43,7 @@ import com.medibrief.user.UserRepository;
 public class DevDataSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DevDataSeeder.class);
-    private static final String DEMO_PASSWORD = "password123";
+    private static final String DEMO_PASSWORD = "qwerty123";
 
     private final UserRepository userRepository;
     private final AuthService authService;
@@ -79,7 +79,7 @@ public class DevDataSeeder implements CommandLineRunner {
         seedRameshReports(ramesh.userId());
         seedSunitaReports(sunita.userId());
 
-        log.info("Seeded demo data: 2 doctors, 2 patients, 3 synthetic reports (password: {})", DEMO_PASSWORD);
+        log.info("Demo data ready | 2 doctors, 2 patients, 3 reports");
     }
 
     private void seedRameshReports(Long patientId) throws JsonProcessingException {

@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.medibrief.doctor.dto.DoctorDtos.AgentLogDto;
+import com.medibrief.doctor.dto.DoctorDtos.Consultation;
+import com.medibrief.doctor.dto.DoctorDtos.ConsultationInput;
 import com.medibrief.doctor.dto.DoctorDtos.PreviewDto;
 import com.medibrief.doctor.dto.DoctorDtos.QueueItem;
 import com.medibrief.doctor.dto.DoctorDtos.TemplateChoice;
@@ -51,6 +53,18 @@ public class DoctorVisitController {
 
     @GetMapping("/visits/{id}")
     public VisitDetail visit(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return doctorVisitService.detail(user.id(), id);
+    }
+
+    @PutMapping("/visits/{id}/consultation")
+    public Consultation saveConsultation(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                         @Valid @RequestBody ConsultationInput input) {
+        return doctorVisitService.saveConsultation(user.id(), id, input);
+    }
+
+    @PostMapping("/visits/{id}/retry")
+    public VisitDetail retry(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        doctorVisitService.retry(user.id(), id);
         return doctorVisitService.detail(user.id(), id);
     }
 

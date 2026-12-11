@@ -7,7 +7,9 @@ import com.medibrief.agentlog.AgentLog;
 import com.medibrief.caselog.CaseEntry;
 import com.medibrief.caselog.CaseEntryType;
 import com.medibrief.report.dto.ReportDetailDto;
+import com.medibrief.user.PatientHealthHistory.Version;
 import com.medibrief.visit.VisitStatus;
+import com.medibrief.visit.dto.VisitSummary;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -30,11 +32,13 @@ public final class DoctorDtos {
             VisitStatus status,
             boolean hasWarnings,
             Instant createdAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            Instant submittedAt) {
     }
 
     public record PatientInfo(Long id, String fullName, Integer age, String gender, String knownConditions,
-                              String place, String medicalHistory, String familyHistory, String otherHealthInfo) {
+                              String place, String medicalHistory, String familyHistory, String otherHealthInfo,
+                              List<Version> healthHistoryVersions) {
     }
 
     public record CaseEntryDto(int sequenceNo, CaseEntryType type, String content, Instant createdAt) {
@@ -52,15 +56,26 @@ public final class DoctorDtos {
             int questionsAsked,
             int maxQuestions,
             String failureReason,
+            boolean canRetry,
             Instant createdAt,
             Instant updatedAt,
+            Instant submittedAt,
             PatientInfo patient,
             String finalSummary,
             String summaryTemplateId,
             List<String> warnings,
             String transcript,
+            Long intakeSourceVisitId,
+            VisitSummary summary,
+            Consultation consultation,
             List<CaseEntryDto> caseLog,
             List<ReportDetailDto> reports) {
+    }
+
+    public record Consultation(String insights, String medicines, Instant savedAt) {
+    }
+
+    public record ConsultationInput(@Size(max = 8000) String insights, @Size(max = 8000) String medicines) {
     }
 
     public record AgentLogDto(

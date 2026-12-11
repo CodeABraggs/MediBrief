@@ -94,7 +94,7 @@ class RateLimitRetryTest {
 
     @Test
     void errorHandlerSortsResponses() throws IOException {
-        ProviderErrorHandler handler = new ProviderErrorHandler("gemini");
+        ProviderErrorHandler handler = new ProviderErrorHandler("deepseek");
         MockClientHttpResponse busy = new MockClientHttpResponse("overloaded".getBytes(), HttpStatus.SERVICE_UNAVAILABLE);
         MockClientHttpResponse badKey = new MockClientHttpResponse("invalid key".getBytes(), HttpStatus.UNAUTHORIZED);
 

@@ -78,8 +78,8 @@ public class SummaryAgent {
     }
 
     /** corrections: what the patient changed on the review page, one per line (may be empty). */
-    public UpdateResult update(Long visitId, PatientContext patient, String initialSummary, List<QaPair> qaLog,
-                               List<String> corrections) {
+    public UpdateResult update(Long visitId, PatientContext patient, String initialSummary, String currentDescription,
+                               List<QaPair> qaLog, List<String> corrections) {
         String input = """
                 PATIENT PROFILE:
                 %s
@@ -87,12 +87,15 @@ public class SummaryAgent {
                 INITIAL SUMMARY (your first pass):
                 %s
 
+                PATIENT'S CURRENT DESCRIPTION (including any review correction):
+                %s
+
                 INTAKE CLARIFICATIONS AND FOLLOW-UP ANSWERS (in order):
                 %s
 
                 PATIENT'S CORRECTIONS ON THE REVIEW PAGE:
                 %s
-                """.formatted(patient.toPromptText(), initialSummary, QaPair.toPromptText(qaLog),
+                """.formatted(patient.toPromptText(), initialSummary, currentDescription, QaPair.toPromptText(qaLog),
                 corrections.isEmpty() ? "(none)" : String.join("\n", corrections));
 
         UpdateResult result = agentCall.run(new AgentCall.Request(NAME, settings, client, UPDATE_PROMPT,

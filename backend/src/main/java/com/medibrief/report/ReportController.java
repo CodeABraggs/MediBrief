@@ -37,8 +37,9 @@ public class ReportController {
     /** Returns 202 Accepted: the file is saved, extraction continues in the background. */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public ReportDto upload(@AuthenticationPrincipal AuthUser user, @RequestParam("file") MultipartFile file) {
-        return reportService.upload(user.id(), file);
+    public ReportDto upload(@AuthenticationPrincipal AuthUser user, @RequestParam("file") MultipartFile file,
+                            @RequestParam(required = false) Report.IntakeCategory intakeCategory) {
+        return reportService.upload(user.id(), file, intakeCategory);
     }
 
     @GetMapping

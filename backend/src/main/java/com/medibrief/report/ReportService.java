@@ -10,6 +10,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.medibrief.common.ApiException;
 import com.medibrief.report.dto.ReportDetailDto;
+import com.medibrief.report.Report.IntakeCategory;
 import com.medibrief.report.dto.ReportDto;
 import com.medibrief.report.extraction.ReportExtractionService;
 import com.medibrief.storage.FileTypeDetector;
@@ -36,7 +37,7 @@ public class ReportService {
      * in the background. Not @Transactional on purpose: the report row must be
      * committed before the background thread tries to read it.
      */
-    public ReportDto upload(Long patientId, MultipartFile file) {
+    public ReportDto upload(Long patientId, MultipartFile file, IntakeCategory intakeCategory) {
         if (file == null || file.isEmpty()) {
             throw ApiException.badRequest("Please choose a file to upload");
         }
@@ -48,7 +49,7 @@ public class ReportService {
 
         String storagePath = storageService.store("reports", patientId, bytes, type.extension());
         Report report = reportRepository.save(
-                new Report(patientId, cleanFilename(file.getOriginalFilename(), type), type.mimeType(), storagePath));
+                new Report(patientId, cleanFilename(file.getOriginalFilename(), type), type.mimeType(), storagePath, intakeCategory));
 
         extractionService.extractAsync(report.getId());
         return ReportDto.from(report);

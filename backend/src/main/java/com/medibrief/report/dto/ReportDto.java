@@ -15,12 +15,13 @@ public record ReportDto(
         String contentType,
         Instant uploadedAt,
         ReportType reportType,
+        Report.IntakeCategory intakeCategory,
         LocalDate reportDate,
         ExtractionStatus extractionStatus,
         Confidence extractionConfidence) {
 
     public static ReportDto from(Report r) {
         return new ReportDto(r.getId(), r.getOriginalFilename(), r.getContentType(), r.getUploadedAt(),
-                r.getReportType(), r.getReportDate(), r.getExtractionStatus(), r.getExtractionConfidence());
+                r.getReportType(), r.getIntakeCategory(), r.getReportDate(), r.getExtractionStatus(), r.getExtractionConfidence());
     }
 }

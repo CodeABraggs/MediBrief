@@ -22,7 +22,7 @@ export default function HistoryPage() {
   const to = params.get('end') ?? '';
   const sort = params.get('sort') ?? 'newest';
   const invalidRange = period === 'range' && !!from && !!to && from > to;
-  const years = [...new Set([today.slice(0, 4), year, ...(records ?? []).map((item) => localDateKey(new Date(item.createdAt)).slice(0, 4))])].sort().reverse();
+  const years = [...new Set([today.slice(0, 4), year, ...(records ?? []).map((item) => localDateKey(new Date(item.submittedAt)).slice(0, 4))])].sort().reverse();
 
   function change(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -33,7 +33,7 @@ export default function HistoryPage() {
   }
 
   const shown = (records ?? []).filter((item) => {
-    const date = localDateKey(new Date(item.createdAt));
+    const date = localDateKey(new Date(item.submittedAt));
     if (period === 'day' && day && day !== date) return false;
     if (period === 'month' && month && !date.startsWith(month)) return false;
     if (period === 'year' && !date.startsWith(year)) return false;

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,15 +27,18 @@ import com.medibrief.patient.ui.components.ErrorMessage
 import com.medibrief.patient.ui.components.ScreenScaffold
 import com.medibrief.patient.ui.components.SecondaryText
 import com.medibrief.patient.ui.components.Waiting
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** Past visits and their status. A visit waiting for answers or for the review can be continued. */
 @Composable
-fun VisitsScreen(repository: Repository, onBack: () -> Unit, onContinue: (Visit) -> Unit) {
+fun VisitsScreen(repository: Repository, onBack: () -> Unit, onContinue: (Visit) -> Unit, onSummary: (Long) -> Unit) {
     var visits by remember { mutableStateOf<List<Visit>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         try {
-            visits = repository.visits()
+            visits = repository.visits().filter { it.submitted }
         } catch (e: AppException) {
             error = e.message
         }
@@ -47,28 +51,41 @@ fun VisitsScreen(repository: Repository, onBack: () -> Unit, onContinue: (Visit)
             list == null -> if (error == null) Waiting("Loading…")
             list.isEmpty() -> SecondaryText("You have no visits yet.")
             else -> list.forEach { v ->
-                Card(onClick = { if (v.isWaitingForAnswer || v.isWaitingForReview || v.isProcessing || v.canRetry) onContinue(v) },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(v.doctorName ?: "Doctor", style = MaterialTheme.typography.titleMedium)
-                        Text(v.createdAt.take(10), style = MaterialTheme.typography.bodyMedium)
-                        Text(patientStatus(v), style = MaterialTheme.typography.bodyMedium,
-                            color = if (v.status == "FAILED") MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.primary)
-                    }
+                val action: (() -> Unit)? = when {
+                    v.status == "READY" -> ({ onSummary(v.id) })
+                    v.isWaitingForAnswer || v.isWaitingForReview || v.isProcessing || v.canRetry -> ({ onContinue(v) })
+                    else -> null
                 }
+                val content: @Composable () -> Unit = { VisitHistoryItem(v) }
+                val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                if (action == null) Card(Modifier.fillMaxWidth(), colors = colors) { content() }
+                else Card(onClick = action, modifier = Modifier.fillMaxWidth(), colors = colors) { content() }
             }
         }
     }
 }
 
+@Composable
+private fun VisitHistoryItem(visit: Visit) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(visit.doctorName ?: "Doctor", style = MaterialTheme.typography.titleMedium)
+        SecondaryText(visitDate(visit.createdAt))
+        Text(patientStatus(visit), style = MaterialTheme.typography.bodyMedium,
+            color = if (visit.status == "FAILED") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+    }
+}
+
+internal fun visitDate(instant: String): String = runCatching {
+    DateTimeFormatter.ofPattern("d MMM yyyy").withZone(ZoneId.systemDefault()).format(Instant.parse(instant))
+}.getOrElse { instant.take(10) }
+
 private fun patientStatus(v: Visit) = when {
-    v.status == "READY" -> "✓ Sent to the doctor"
-    v.status == "FAILED" && v.canRetry -> "⚠ Stopped part-way. Tap to try again."
-    v.status == "FAILED" -> "⚠ Could not be completed"
-    v.isWaitingForAnswer -> "❓ Waiting for your answers. Tap to continue."
-    v.isWaitingForReview -> "📝 Ready for you to check and submit. Tap to continue."
-    else -> "⏳ Being prepared…"
+    v.status == "READY" -> "View visit summary"
+    v.status == "FAILED" && v.canRetry -> "Summary interrupted. Tap to retry."
+    v.status == "FAILED" -> "Could not be completed"
+    v.isWaitingForAnswer -> "Continue answering questions"
+    v.isWaitingForReview -> "Review and submit"
+    else -> "Being prepared…"
 }
 
 @Composable
@@ -77,7 +94,6 @@ fun DoneScreen(doctorName: String, onHome: () -> Unit) {
         Spacer(Modifier.height(24.dp))
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("✅", style = MaterialTheme.typography.headlineMedium)
             Text("Your information has been sent to $doctorName.", style = MaterialTheme.typography.headlineSmall)
             SecondaryText("Please wait for your turn in the OPD. The doctor will read it before seeing you.")
         }

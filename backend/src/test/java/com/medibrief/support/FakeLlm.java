@@ -30,14 +30,16 @@ public final class FakeLlm {
     /** Settings like application.yml's, for unit tests that do not start Spring. */
     public static AiProperties properties(Integer groqTokensPerMinute) {
         AiProperties.Agent groqAgent = new AiProperties.Agent("groq", "openai/gpt-oss-120b", 1200, "low", null, null);
-        AiProperties.Agent geminiAgent = new AiProperties.Agent("gemini", "gemini-3.8-flash", 300, null, null, 6);
+        AiProperties.Agent followUp = new AiProperties.Agent("groq", "openai/gpt-oss-120b", 300, "low", null, 6);
         return new AiProperties(
                 Map.of("groq", new AiProperties.Provider("https://groq.test", null, "k", groqTokensPerMinute),
-                        "gemini", new AiProperties.Provider("https://gemini.test", "/chat/completions", "k", null)),
+                        "deepseek", new AiProperties.Provider("https://api.deepseek.com", "/chat/completions", "", null)),
                 new AiProperties.Agents(
                         new AiProperties.Agent("groq", "whisper-large-v3-turbo", null, null, "en", null),
-                        new AiProperties.Agent("gemini", "gemini-3.8-flash", 2000, null, null, null),
-                        groqAgent, geminiAgent, groqAgent),
-                new AiProperties.Retry(List.of(0, 0, 0)));
+                        new AiProperties.Agent("groq", "qwen/qwen3.8-27b", 2000, null, null, null),
+                        new AiProperties.Agent("groq", "qwen/qwen3.8-27b", 2000, null, null, null),
+                        groqAgent, followUp,
+                        new AiProperties.Agent("groq", "qwen/qwen3.8-27b", 600, null, null, null), groqAgent),
+                new AiProperties.Retry(List.of(0, 0, 0)), null);
     }
 }

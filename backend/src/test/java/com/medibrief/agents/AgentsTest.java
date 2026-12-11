@@ -66,7 +66,7 @@ class AgentsTest {
                  "reasoning": "Added Q1."}"""));
         SummaryAgent agent = new SummaryAgent(agentCall, ChatClient.create(model), props, new PromptLoader());
 
-        SummaryAgent.UpdateResult r = agent.update(1L, patient, "- Fever for 3 days [Patient]",
+        SummaryAgent.UpdateResult r = agent.update(1L, patient, "- Fever for 3 days [Patient]", "Fever for 5 days",
                 List.of(new QaPair("Any chills?", "Yes, at night")),
                 List.of("The patient corrected their description to: fever for 5 days"));
 
@@ -74,7 +74,7 @@ class AgentsTest {
         Prompt sent = sentPrompt();
         assertThat(sent.getSystemMessage().getText()).contains("SECOND pass");
         assertThat(sent.getUserMessage().getText()).contains("INITIAL SUMMARY").contains("Q1: Any chills?")
-                .contains("A1: Yes, at night").contains("fever for 5 days");
+                .contains("A1: Yes, at night").contains("fever for 5 days").contains("PATIENT'S CURRENT DESCRIPTION");
     }
 
     @Test
@@ -82,7 +82,8 @@ class AgentsTest {
         when(model.call(any(Prompt.class))).thenReturn(FakeLlm.reply("""
                 {"done": false, "question": "Did you check your temperature?", "fromDoctorList": true,
                  "reasoning": "doctor's question"}"""));
-        FollowUpAgent agent = new FollowUpAgent(agentCall, ChatClient.create(model), props, new PromptLoader());
+        ChatClient chat = ChatClient.create(model);
+        FollowUpAgent agent = new FollowUpAgent(agentCall, chat, chat, props, new PromptLoader(), false);
 
         FollowUpAgent.FollowUpResult r = agent.run(1L, new FollowUpAgent.Input("- Fever [Patient]",
                 "I have fever since Monday", List.of("Report type: MEDICINE\nMedicine pack shows:\n- Dolo 650 mg"),
@@ -103,7 +104,8 @@ class AgentsTest {
     @Test
     void followUpAgentWithEmptyQuestionCountsAsDone() {
         when(model.call(any(Prompt.class))).thenReturn(FakeLlm.reply("{\"done\": false, \"question\": \"\"}"));
-        FollowUpAgent agent = new FollowUpAgent(agentCall, ChatClient.create(model), props, new PromptLoader());
+        ChatClient chat = ChatClient.create(model);
+        FollowUpAgent agent = new FollowUpAgent(agentCall, chat, chat, props, new PromptLoader(), false);
 
         assertThat(agent.run(1L, new FollowUpAgent.Input("summary", "words", List.of(), List.of(), "General",
                 List.of(), 0, 6)).done()).isTrue();

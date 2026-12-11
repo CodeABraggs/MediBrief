@@ -42,11 +42,7 @@ fun HealthProfileScreen(repository: Repository, onBack: () -> Unit) {
             if (error == null) SecondaryText("Loading your health profile…")
             else BigButton("Try again", onClick = { loadAttempt++ })
         } else {
-            ProfileField("City or place", current.place, 160, saving) { profile = current.copy(place = it); saved = false }
-            ProfileField("Long-term conditions", current.knownConditions, 2000, saving) { profile = current.copy(knownConditions = it); saved = false }
-            ProfileField("Medical history", current.medicalHistory, 2000, saving) { profile = current.copy(medicalHistory = it); saved = false }
-            ProfileField("Family health history", current.familyHistory, 2000, saving) { profile = current.copy(familyHistory = it); saved = false }
-            ProfileField("Other health information", current.otherHealthInfo, 2000, saving) { profile = current.copy(otherHealthInfo = it); saved = false }
+            HealthProfileFields(current, saving) { profile = it; saved = false }
             BigButton(if (saving) "Saving…" else "Save health profile", enabled = !saving, onClick = {
                 scope.launch {
                     saving = true
@@ -67,6 +63,15 @@ fun HealthProfileScreen(repository: Repository, onBack: () -> Unit) {
             if (saved) SecondaryText("Health profile saved.")
         }
     }
+}
+
+@Composable
+internal fun HealthProfileFields(profile: HealthProfile, saving: Boolean, onChange: (HealthProfile) -> Unit) {
+    ProfileField("City or place", profile.place, 160, saving) { onChange(profile.copy(place = it)) }
+    ProfileField("Long-term conditions", profile.knownConditions, 2000, saving) { onChange(profile.copy(knownConditions = it)) }
+    ProfileField("Medical history", profile.medicalHistory, 2000, saving) { onChange(profile.copy(medicalHistory = it)) }
+    ProfileField("Family health history", profile.familyHistory, 2000, saving) { onChange(profile.copy(familyHistory = it)) }
+    ProfileField("Other health information", profile.otherHealthInfo, 2000, saving) { onChange(profile.copy(otherHealthInfo = it)) }
 }
 
 @Composable

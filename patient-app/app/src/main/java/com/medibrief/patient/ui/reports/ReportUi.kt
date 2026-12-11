@@ -34,7 +34,8 @@ import java.io.File
  * a report, a prescription, or a medicine strip / bottle: the AI works out which one it is.
  */
 @Composable
-fun ReportUploadButtons(enabled: Boolean, onPicked: (Uri) -> Unit) {
+fun ReportUploadButtons(enabled: Boolean,
+                        onMultiplePicked: ((List<Uri>) -> Unit)? = null, onPicked: (Uri) -> Unit) {
     val context = LocalContext.current
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -47,6 +48,9 @@ fun ReportUploadButtons(enabled: Boolean, onPicked: (Uri) -> Unit) {
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(onPicked)
     }
+    val pickDocuments = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { documents ->
+        if (documents.isNotEmpty()) onMultiplePicked?.invoke(documents)
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BigButton("📷  Take a photo", enabled = enabled, onClick = {
@@ -54,7 +58,10 @@ fun ReportUploadButtons(enabled: Boolean, onPicked: (Uri) -> Unit) {
             cameraUri = uri
             takePhoto.launch(uri)
         })
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (onMultiplePicked != null) {
+            BigButton("Choose files", secondary = true, enabled = enabled,
+                onClick = { pickDocuments.launch(arrayOf("image/*", "application/pdf")) })
+        } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 BigButton("🖼  From gallery", secondary = true, enabled = enabled, onClick = {
                     pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

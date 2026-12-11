@@ -36,10 +36,10 @@ An AI assistant that saves doctors time in hospital OPDs (outpatient departments
 | Part | Choice |
 |---|---|
 | Backend | Java 21, Spring Boot 3.x (latest stable), Maven |
-| AI integration | Spring AI 1.x OpenAI client (no auto-configuration), pointed at two OpenAI-compatible providers: **Groq** and **Gemini**. One `ChatClient` per agent, built in `AiProvidersConfig` (see `AI_agent_update`) |
+| AI integration | Spring AI 1.x OpenAI client with **DeepSeek** and **Groq**. `AiProvidersConfig` builds one `ChatClient` per agent. See the [current agent documentation](docs/agents.md). |
 | Speech-to-text | Groq Whisper (`whisper-large-v3-turbo`, language `en`) |
-| Report reading | Gemini vision (`gemini-3.8-flash`): images as base64 data URLs, PDF pages rendered to PNG with PDFBox (max 5 pages) |
-| Agents | Summary Agent and Formatter Agent on Groq (`openai/gpt-oss-120b`, reasoning effort low); Follow-up Agent on Gemini (`gemini-3.8-flash`) |
+| Report reading | DeepSeek Flash when configured, with Groq Qwen as backup. PDFBox renders PDF pages to PNG for the vision model. |
+| Agents | DeepSeek Flash for summary, follow-up and formatting when configured. The Groq-only workflow uses `openai/gpt-oss-120b` for these steps. |
 | Database | MySQL 8 (installed locally), Spring Data JPA, Flyway migrations |
 | File storage | Local filesystem behind a `StorageService` interface (so S3 can be swapped in later) |
 | Auth | Spring Security with JWT; two roles: `PATIENT`, `DOCTOR` |
@@ -51,8 +51,8 @@ Model names must **not** be hard-coded. Each agent reads its provider and model 
 `application.yml` (`ai.providers.*`, `ai.agents.*`), so switching a model is a config change only. Keys come
 only from environment variables (`backend/.env`, git-ignored), are never logged, and the backend refuses to
 start if one is missing:
-- `GROQ_API_KEY` (transcription, Summary Agent, Formatter Agent)
-- `GEMINI_API_KEY` (report extraction, Follow-up Agent)
+- `GROQ_API_KEY` (transcription, alternative chat and vision models)
+- `DEEPSEEK_API_KEY` (optional, selects DeepSeek Flash for chat and vision)
 - Optional model overrides: `AI_TRANSCRIPTION_MODEL`, `AI_VISION_MODEL`, `AI_SUMMARY_MODEL`, `AI_FOLLOWUP_MODEL`,
   `AI_FORMATTER_MODEL`, and `MAX_FOLLOW_UP_QUESTIONS`
 

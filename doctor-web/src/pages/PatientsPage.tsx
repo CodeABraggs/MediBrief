@@ -54,7 +54,7 @@ export default function PatientsPage() {
             <li key={item.visitId}>
               <span className="timeline-dot"><Icon name="file" /></span>
               <Link to={`/visits/${item.visitId}`} state={{ from: pathname + query }} className="timeline-link">
-                <span><small>{formatDateTime(item.createdAt)} · Visit #{item.visitId}</small>
+                <span><small>{formatDateTime(item.submittedAt)} · Visit #{item.visitId}</small>
                   <strong>{item.chiefComplaint || titleCase(item.complaintCategory) || 'Pre-visit intake'}</strong></span>
                 <StatusBadge status={item.status} /><Icon name="chevron" className="row-arrow" />
               </Link>
@@ -74,7 +74,7 @@ export default function PatientsPage() {
             <li key={item.patientId}><Link to={`/patients/${item.patientId}`} className="directory-link">
               <span className="avatar">{initials(item.patientName)}</span>
               <span className="directory-name"><strong>{patientName(item)}</strong><small>{patientLine(item.patientAge, item.patientGender) || `Patient #${item.patientId}`}</small></span>
-              <span className="directory-visit"><strong>{earlier.length + 1} {earlier.length ? 'visits' : 'visit'}</strong><small>Last seen {formatDate(item.createdAt)}</small></span>
+              <span className="directory-visit"><strong>{earlier.length + 1} {earlier.length ? 'visits' : 'visit'}</strong><small>Last seen {formatDate(item.submittedAt)}</small></span>
               <Icon name="chevron" className="row-arrow" />
             </Link></li>
           ))}

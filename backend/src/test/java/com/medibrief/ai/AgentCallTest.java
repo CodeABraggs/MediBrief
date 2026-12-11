@@ -103,6 +103,18 @@ class AgentCallTest {
     }
 
     @Test
+    void blankAnswerResendsTheInputWithoutAnEmptyAssistantMessage() {
+        when(model.call(any(Prompt.class))).thenReturn(FakeLlm.reply("   ")).thenReturn(FakeLlm.reply("{\"answer\":\"ok\"}"));
+
+        assertThat(agentCall.run(request, Answer.class, Answer::reasoning).answer()).isEqualTo("ok");
+        ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(model, times(2)).call(prompts.capture());
+        Prompt second = prompts.getAllValues().get(1);
+        assertThat(second.getInstructions()).hasSize(2);
+        assertThat(second.getUserMessage().getText()).contains("the input", "Return valid JSON only");
+    }
+
+    @Test
     void providerErrorsAreLoggedAndBecomeAStepFailure() {
         when(model.call(any(Prompt.class))).thenThrow(new ProviderException("groq", 400, "model not found"));
 

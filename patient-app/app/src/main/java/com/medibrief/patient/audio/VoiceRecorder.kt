@@ -10,7 +10,7 @@ import java.io.File
  * Records the patient's voice to an .m4a file (AAC audio in an MP4 container).
  * It is small to upload and is a format Whisper (and most speech-to-text services) accept.
  */
-class VoiceRecorder(private val context: Context) {
+class VoiceRecorder(private val context: Context, private val directory: File = context.cacheDir) {
 
     private var recorder: MediaRecorder? = null
     private var player: MediaPlayer? = null
@@ -18,7 +18,8 @@ class VoiceRecorder(private val context: Context) {
 
     fun start(): File {
         stopPlayback()
-        val file = File(context.cacheDir, "voice-${System.currentTimeMillis()}.m4a")
+        directory.mkdirs()
+        val file = File(directory, "voice-${System.currentTimeMillis()}.m4a")
         @Suppress("DEPRECATION")
         val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
         r.setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -51,13 +52,27 @@ class VoiceRecorder(private val context: Context) {
         }
     }
 
-    fun play(file: File, onDone: () -> Unit) {
+    fun play(file: File, onDone: (failed: Boolean) -> Unit) {
         stopPlayback()
-        player = MediaPlayer().apply {
-            setDataSource(file.absolutePath)
-            setOnCompletionListener { onDone(); stopPlayback() }
-            prepare()
-            start()
+        val media = MediaPlayer()
+        player = media
+        fun finish(failed: Boolean) {
+            if (player !== media) return
+            stopPlayback()
+            onDone(failed)
+        }
+        try {
+            media.setDataSource(file.absolutePath)
+            media.setOnCompletionListener { finish(false) }
+            media.setOnErrorListener { _, _, _ -> finish(true); true }
+            media.setOnPreparedListener {
+                if (player === media) {
+                    try { it.start() } catch (_: IllegalStateException) { finish(true) }
+                }
+            }
+            media.prepareAsync()
+        } catch (_: Exception) {
+            finish(true)
         }
     }
 

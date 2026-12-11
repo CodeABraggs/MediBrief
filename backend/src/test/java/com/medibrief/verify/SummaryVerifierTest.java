@@ -38,6 +38,13 @@ class SummaryVerifierTest {
     }
 
     @Test
+    void reportIdAndFilenameCannotConfirmALabValue() {
+        String storedReport = "Report #12 (file: cbc-12.png)\n- Haemoglobin: 10.2 g/dL";
+        assertThat(verifier.verify("- Hb 12 g/dL [Report: CBC]", List.of(storedReport)))
+                .singleElement().asString().contains("12 g/dL", "not found");
+    }
+
+    @Test
     void patientStatementsAndNonLabNumbersAreIgnored() {
         String summary = """
                 - Home sugar reading 250 mg/dL [Patient]

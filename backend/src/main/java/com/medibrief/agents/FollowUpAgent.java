@@ -2,16 +2,21 @@ package com.medibrief.agents;
 
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.medibrief.ai.AgentCall;
+import com.medibrief.ai.AgentStepException;
+import com.medibrief.ai.AiFailure;
 import com.medibrief.ai.PromptLoader;
 import com.medibrief.config.AiProperties;
 
 /**
- * FOLLOW-UP AGENT (Gemini by default). The agent loop.
+ * FOLLOW-UP AGENT. The agent loop.
  *
  * It plays the doctor taking a history. Each call is one turn of OBSERVE -> DECIDE -> ACT:
  *   observe: the Summary Agent's initial summary, the patient's own words, the documents,
@@ -28,6 +33,7 @@ public class FollowUpAgent {
 
     public static final String NAME = "FollowUpAgent";
     private static final String PROMPT = "follow-up-agent.md";
+    private static final Logger log = LoggerFactory.getLogger(FollowUpAgent.class);
 
     /** The JSON the model must return. fromDoctorList: the question is one of the doctor's own. */
     public record FollowUpResult(boolean done, String question, Boolean fromDoctorList, String reasoning) {
@@ -41,13 +47,23 @@ public class FollowUpAgent {
     private final AgentCall agentCall;
     private final ChatClient client;
     private final AiProperties.Agent settings;
+    private final ChatClient fallbackClient;
+    private final AiProperties.Agent fallbackSettings;
+    private final boolean fallbackEnabled;
     private final PromptLoader prompts;
 
     public FollowUpAgent(AgentCall agentCall, @Qualifier("followUpChatClient") ChatClient client,
-                         AiProperties ai, PromptLoader prompts) {
+                         @Qualifier("followUpFallbackChatClient") ChatClient fallbackClient,
+                         AiProperties ai, PromptLoader prompts,
+                         @Value("${app.visit.follow-up-fallback-enabled}") boolean fallbackEnabled) {
         this.agentCall = agentCall;
         this.client = client;
         this.settings = ai.agents().followUp();
+        this.fallbackClient = fallbackClient;
+        this.fallbackSettings = ai.agents().followUpFallback();
+        this.fallbackEnabled = fallbackEnabled
+                && !(settings.provider().equals(fallbackSettings.provider())
+                        && settings.model().equals(fallbackSettings.model()));
         this.prompts = prompts;
     }
 
@@ -73,15 +89,38 @@ public class FollowUpAgent {
                 QaPair.toPromptText(in.qaSoFar()), in.categoryTitle(), numbered(in.doctorQuestions()),
                 in.questionsAsked(), in.maxQuestions(), in.maxQuestions() - in.questionsAsked());
 
-        FollowUpResult result = agentCall.run(new AgentCall.Request(NAME, settings, client, PROMPT,
-                        prompts.load("follow-up-agent"), input, List.of(), visitId, null),
-                FollowUpResult.class, FollowUpResult::reasoning);
+        FollowUpResult result = askWithFallback(visitId, prompts.load("follow-up-agent"), input);
 
         // "Not done" but no question means there is nothing to ask: treat it as done.
         if (!result.done() && (result.question() == null || result.question().isBlank())) {
             return new FollowUpResult(true, null, false, result.reasoning());
         }
         return result;
+    }
+
+    private FollowUpResult askWithFallback(Long visitId, String systemPrompt, String input) {
+        try {
+            return ask(visitId, systemPrompt, input, settings, client, !fallbackEnabled);
+        } catch (AgentStepException primaryFailure) {
+            if (!fallbackEnabled || Thread.currentThread().isInterrupted()) {
+                throw primaryFailure;
+            }
+            log.warn("Visit #{} | follow-up | {} | trying {} / {}", visitId, AiFailure.describe(primaryFailure),
+                    fallbackSettings.provider(), fallbackSettings.model());
+            try {
+                return ask(visitId, systemPrompt, input, fallbackSettings, fallbackClient, true);
+            } catch (AgentStepException fallbackFailure) {
+                fallbackFailure.addSuppressed(primaryFailure);
+                throw fallbackFailure;
+            }
+        }
+    }
+
+    private FollowUpResult ask(Long visitId, String systemPrompt, String input,
+                               AiProperties.Agent providerSettings, ChatClient chat, boolean retryProviderFailures) {
+        return agentCall.run(new AgentCall.Request(NAME, providerSettings, chat, PROMPT,
+                        systemPrompt, input, List.of(), visitId, null),
+                FollowUpResult.class, FollowUpResult::reasoning, retryProviderFailures);
     }
 
     private static String numbered(List<String> questions) {

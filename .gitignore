@@ -16,8 +16,10 @@ keystore.properties
 
 # Backend
 backend/target/
-storage/
-storage-eval/
+/storage/
+/storage-eval/
+/backend/storage/
+/backend/storage-eval/
 
 # Doctor website
 doctor-web/node_modules/

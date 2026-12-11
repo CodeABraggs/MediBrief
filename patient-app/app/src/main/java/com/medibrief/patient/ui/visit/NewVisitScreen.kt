@@ -1,247 +1,342 @@
 package com.medibrief.patient.ui.visit
 
-import android.content.Context
-import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.medibrief.patient.data.AppException
-import com.medibrief.patient.data.Doctor
+import androidx.lifecycle.viewModelScope
+import com.medibrief.patient.data.HealthProfile
+import com.medibrief.patient.data.IntakeCategory
+import com.medibrief.patient.data.MAX_VISIT_AUDIO_TOTAL_BYTES
 import com.medibrief.patient.data.Report
 import com.medibrief.patient.data.Repository
 import com.medibrief.patient.data.Visit
 import com.medibrief.patient.ui.components.BigButton
+import com.medibrief.patient.ui.components.AudioPreview
+import com.medibrief.patient.ui.components.AudioPreviewDialog
 import com.medibrief.patient.ui.components.ErrorMessage
-import com.medibrief.patient.ui.components.InfoCard
-import com.medibrief.patient.ui.components.RecorderController
 import com.medibrief.patient.ui.components.ScreenScaffold
 import com.medibrief.patient.ui.components.SecondaryText
 import com.medibrief.patient.ui.components.StepIndicator
 import com.medibrief.patient.ui.components.VoiceRecorderPanel
 import com.medibrief.patient.ui.components.Waiting
-import com.medibrief.patient.ui.reports.ReportRow
+import com.medibrief.patient.ui.home.HealthProfileFields
 import com.medibrief.patient.ui.reports.ReportUploadButtons
-import kotlinx.coroutines.launch
-
-/** The three steps of starting a visit, then sending it. */
-enum class NewVisitStep { DOCTOR, DESCRIBE, REPORTS, SENDING }
-
-class NewVisitViewModel(private val repository: Repository, context: Context) : ViewModel() {
-    val recorder = RecorderController(context)
-
-    var step by mutableStateOf(NewVisitStep.DOCTOR)
-    var doctors by mutableStateOf<List<Doctor>?>(null)
-        private set
-    var doctor by mutableStateOf<Doctor?>(null)
-    var typing by mutableStateOf(false)
-    var typedText by mutableStateOf("")
-    var reports by mutableStateOf<List<Report>?>(null)
-        private set
-    var selectedReports by mutableStateOf(setOf<Long>())
-    /** How many reports were ticked because the patient marked them "Add to my next visit". */
-    var preselectedCount by mutableStateOf(0)
-        private set
-    var uploading by mutableStateOf(false)
-        private set
-    var error by mutableStateOf<String?>(null)
-
-    init {
-        viewModelScope.launch {
-            try {
-                doctors = repository.doctors()
-                val all = repository.reports()
-                reports = all
-                // Reports marked "Add to my next visit" in My reports start ticked.
-                val marked = repository.localReports.nextVisitIds()
-                selectedReports = all.map { it.id }.filter { it in marked }.toSet()
-                preselectedCount = selectedReports.size
-            } catch (e: AppException) {
-                error = e.message
-            }
-        }
-    }
-
-    fun isSaved(report: Report) = repository.localReports.isSaved(report)
-
-    val hasDescription get() = if (typing) typedText.isNotBlank() else recorder.recordedFile != null
-
-    fun toggleReport(id: Long) {
-        selectedReports = if (id in selectedReports) selectedReports - id else selectedReports + id
-    }
-
-    /** A report uploaded here is attached to this visit straight away. */
-    fun upload(uri: Uri) = viewModelScope.launch {
-        uploading = true
-        error = null
-        try {
-            val report = repository.uploadReport(uri)
-            selectedReports = selectedReports + report.id
-            reports = repository.reports()
-        } catch (e: AppException) {
-            error = e.message
-        } finally {
-            uploading = false
-        }
-    }
-
-    fun send(onResult: (Visit) -> Unit) {
-        val chosen = doctor ?: return
-        step = NewVisitStep.SENDING
-        error = null
-        viewModelScope.launch {
-            try {
-                val visit = repository.createVisit(
-                    doctorId = chosen.id,
-                    audio = if (typing) null else recorder.recordedFile,
-                    description = if (typing) typedText else null,
-                    reportIds = selectedReports.toList(),
-                )
-                if (visit.status == "FAILED") {
-                    error = visit.failureReason ?: "Something went wrong. Please try again."
-                    step = NewVisitStep.DESCRIBE
-                } else {
-                    // These reports are now part of a visit: no longer "for the next visit".
-                    repository.localReports.clearForNextVisit(selectedReports)
-                    onResult(visit)
-                }
-            } catch (e: AppException) {
-                error = e.message
-                step = NewVisitStep.REPORTS
-            }
-        }
-    }
-
-    override fun onCleared() = recorder.release()
-}
+import com.medibrief.patient.ui.reports.ReportPreviewDialog
 
 @Composable
 fun NewVisitScreen(repository: Repository, onBack: () -> Unit, onSent: (Visit) -> Unit) {
     val context = LocalContext.current.applicationContext
     val vm: NewVisitViewModel = viewModel { NewVisitViewModel(repository, context) }
-
-    val back: () -> Unit = {
-        when (vm.step) {
-            NewVisitStep.DOCTOR -> onBack()
-            NewVisitStep.DESCRIBE -> vm.step = NewVisitStep.DOCTOR
-            NewVisitStep.REPORTS -> vm.step = NewVisitStep.DESCRIBE
-            NewVisitStep.SENDING -> Unit
-        }
+    val back = { vm.back(onBack) }
+    val nextLabel = when (vm.step) {
+        NewVisitStep.AUDIO -> "Next: reports"
+        NewVisitStep.REPORTS -> "Next: prescriptions and medicines"
+        NewVisitStep.MEDICINES -> "Next: health history"
+        NewVisitStep.HISTORY -> "Continue to follow-up"
+        else -> null
     }
+    BackHandler(enabled = vm.step != NewVisitStep.DOCTOR, onBack = back)
 
-    ScreenScaffold(title = "New visit", onBack = if (vm.step == NewVisitStep.SENDING) null else back) {
-        when (vm.step) {
-            NewVisitStep.DOCTOR -> ChooseDoctor(vm)
-            NewVisitStep.DESCRIBE -> Describe(vm)
-            NewVisitStep.REPORTS -> ChooseReports(vm, onSent)
-            NewVisitStep.SENDING -> {
-                StepIndicator(4)
-                Text("Preparing your questions…", style = MaterialTheme.typography.headlineSmall)
-                Waiting("Reading what you said and your documents, like your doctor would. This can take up to a minute.")
-                SecondaryText("Please keep the app open.")
+    key(vm.step, vm.historyDraft != null) {
+        ScreenScaffold(
+            title = "New visit",
+            onBack = back.takeUnless { vm.busy || vm.recorder.isRecording || vm.step == NewVisitStep.SENDING },
+            actions = {
+                if (vm.step != NewVisitStep.DOCTOR && vm.step != NewVisitStep.SENDING) {
+                    TextButton(enabled = !vm.busy && !vm.recorder.isRecording, onClick = { vm.leave(onBack) }) {
+                        Text("Save & exit")
+                    }
+                }
+            },
+            bottomBar = {
+                if (nextLabel != null) {
+                    Surface(tonalElevation = 2.dp) {
+                        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center) {
+                            Box(Modifier.widthIn(max = 600.dp)) {
+                                BigButton(nextLabel, enabled = vm.canAdvance, onClick = { vm.next(onSent) })
+                            }
+                        }
+                    }
+                }
+            },
+        ) {
+            StepIndicator(vm.step.ordinal + 1)
+            vm.error?.let { ErrorMessage(it) }
+            when (vm.step) {
+                NewVisitStep.DOCTOR -> ChooseDoctor(vm)
+                NewVisitStep.AUDIO -> Describe(vm, repository)
+                NewVisitStep.REPORTS -> ChooseDocuments(vm, repository, IntakeCategory.REPORT)
+                NewVisitStep.MEDICINES -> ChooseDocuments(vm, repository, IntakeCategory.PRESCRIPTION_OR_MEDICINE)
+                NewVisitStep.HISTORY -> ChooseHealthHistory(vm)
+                NewVisitStep.SENDING -> Waiting("Sending your intake and preparing follow-up questions…")
             }
         }
-        vm.error?.let { ErrorMessage(it) }
     }
 }
 
 @Composable
 private fun ChooseDoctor(vm: NewVisitViewModel) {
-    // Static safety note required by the plan (no emergency detection logic in the app).
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Text("If your symptoms are severe or sudden, go to the emergency department instead of waiting for OPD.",
             color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(16.dp),
             style = MaterialTheme.typography.bodyLarge)
     }
-    StepIndicator(1)
-    Text("Choose your doctor", style = MaterialTheme.typography.titleLarge)
     val doctors = vm.doctors
-    if (doctors == null) {
-        if (vm.error == null) Waiting("Loading doctors…")
-        return
+    when {
+        vm.loading -> Waiting("Loading doctors…")
+        doctors == null -> TextButton(onClick = vm::loadDoctors) { Text("Retry loading doctors") }
+        doctors.isEmpty() -> SecondaryText("No doctors are available.")
+        else -> doctors.forEach { doctor ->
+            Card(onClick = { vm.chooseDoctor(doctor) },
+                colors = CardDefaults.cardColors(containerColor = if (vm.doctor?.id == doctor.id)
+                    MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(doctor.fullName, style = MaterialTheme.typography.titleMedium)
+                    val detail = listOfNotNull(doctor.specialization, doctor.hospitalName).joinToString(" · ")
+                    if (detail.isNotEmpty()) SecondaryText(detail)
+                }
+            }
+        }
     }
-    doctors.forEach { d ->
-        val selected = vm.doctor?.id == d.id
-        Card(
-            onClick = { vm.doctor = d; vm.step = NewVisitStep.DESCRIBE },
-            colors = CardDefaults.cardColors(
-                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(d.fullName, style = MaterialTheme.typography.titleMedium)
-                Text(listOfNotNull(d.specialization, d.hospitalName).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Describe(vm: NewVisitViewModel, repository: Repository) {
+    var preview by remember { mutableStateOf<AudioPreview?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), vm::addAudioFiles)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val labels = listOf(DescriptionSource.AUDIO to "Audio", DescriptionSource.TYPE to "Type",
+            DescriptionSource.PREVIOUS to "Past visits")
+        labels.forEach { (source, label) ->
+            FilterChip(selected = vm.descriptionSource == source, enabled = !vm.recorder.isRecording && !vm.busy,
+                onClick = { vm.chooseSource(source) }, label = { Text(label) })
+        }
+    }
+    when (vm.descriptionSource) {
+        DescriptionSource.AUDIO -> {
+            SecondaryText("Record a description or select audio files up to 15 MB each.")
+            VoiceRecorderPanel(vm.recorder, vm.viewModelScope, recordLabel = "Record a description", enabled = !vm.busy)
+            if (vm.recorder.recordedFile != null) {
+                TextButton(enabled = !vm.busy, onClick = vm.recorder::discard) { Text("Remove microphone recording") }
+            }
+            BigButton("Add audio files", secondary = true, enabled = !vm.busy && !vm.recorder.isRecording,
+                onClick = { picker.launch(arrayOf("audio/*", "application/ogg")) })
+            vm.audioFiles.forEach { file ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                        Row {
+                            val audio = vm.audioForPreview(file)
+                            TextButton(enabled = audio != null && !vm.busy && !vm.recorder.isRecording, onClick = {
+                                vm.recorder.stopPlaying()
+                                audio?.let { preview = AudioPreview.Local(file.name, it) }
+                            }) { Text("Listen") }
+                            TextButton(enabled = !vm.busy, onClick = { vm.removeAudioFile(file) }) { Text("Remove") }
+                        }
+                    }
+                }
+            }
+            if (vm.busy) Waiting("Reading your audio files…")
+            if (vm.audioBytes > MAX_VISIT_AUDIO_TOTAL_BYTES) ErrorMessage("Remove an audio file to stay within 60 MB.")
+        }
+        DescriptionSource.TYPE -> OutlinedTextField(vm.typedText, { vm.typedText = it.take(5000) },
+            label = { Text("Your symptoms") }, minLines = 5, modifier = Modifier.fillMaxWidth())
+        DescriptionSource.PREVIOUS -> PreviousIntakePicker(vm) { preview = it }
+    }
+    preview?.let { AudioPreviewDialog(repository, it, onClose = { preview = null }) }
+}
+
+@Composable
+private fun PreviousIntakePicker(vm: NewVisitViewModel, onPreview: (AudioPreview.Visit) -> Unit) {
+    val intakes = vm.previousIntakes
+    when {
+        vm.loading -> Waiting("Loading past visits…")
+        intakes == null -> TextButton(onClick = vm::loadPastVisits) { Text("Retry loading past visits") }
+        intakes.isEmpty() -> SecondaryText("No earlier recordings or descriptions are available.")
+        else -> {
+            SecondaryText("Choose a recording or description that still applies to this visit.")
+            intakes.forEach { intake ->
+                val selected = vm.selectedIntake?.visitId == intake.visitId
+                Card(onClick = { vm.selectedIntake = intake }, modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surface)) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RadioButton(selected = selected, onClick = null)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val kind = if (intake.hasRecording) "Recording" else "Description"
+                            Text(listOf(kind, visitDate(intake.createdAt)).joinToString(" · "),
+                                style = MaterialTheme.typography.titleMedium)
+                            if (intake.description.isNotBlank()) {
+                                Text(intake.description, style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = if (selected) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (intake.availableRecordings > 0) {
+                                TextButton(onClick = { onPreview(AudioPreview.Visit(intake.visitId, intake.availableRecordings)) }) {
+                                    Text(if (intake.availableRecordings == 1) "Listen to recording" else "Listen to recordings")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Describe(vm: NewVisitViewModel) {
-    StepIndicator(2)
-    Text("Describe your problem", style = MaterialTheme.typography.titleLarge)
-    InfoCard("Tell us what you feel, since when, and any medicines you are taking.")
-    if (vm.typing) {
-        OutlinedTextField(vm.typedText, { vm.typedText = it.take(5000) }, label = { Text("Your problem") },
-            minLines = 5, modifier = Modifier.fillMaxWidth())
-        TextButton(onClick = { vm.typing = false }) { Text("🎤 Record by voice instead") }
-    } else {
-        VoiceRecorderPanel(vm.recorder, vm.viewModelScope)
-        TextButton(onClick = { vm.recorder.discard(); vm.typing = true }) { Text("⌨ Type instead") }
+private fun ChooseDocuments(vm: NewVisitViewModel, repository: Repository, category: IntakeCategory) {
+    val medicines = category == IntakeCategory.PRESCRIPTION_OR_MEDICINE
+    var showOtherFiles by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<Report?>(null) }
+    SecondaryText(if (medicines) "Add prescriptions as images or PDFs, and photos of medicine packaging. This step is optional."
+        else "Add lab results or other medical reports as images or PDFs. This step is optional.")
+    ReportUploadButtons(enabled = !vm.busy && !vm.loading,
+        onPicked = { uri -> vm.uploadDocuments(listOf(uri), category) },
+        onMultiplePicked = { uris -> vm.uploadDocuments(uris, category) })
+    if (vm.busy) Waiting("Uploading documents…")
+
+    val documents = vm.reports
+    when {
+        vm.loading -> Waiting("Loading saved documents…")
+        documents == null -> TextButton(onClick = vm::loadReports) { Text("Retry loading saved documents") }
+        documents.isNotEmpty() -> {
+            val here = documents.filter { vm.documentSection(it) == category }
+            val other = documents.filter { vm.documentSection(it) != category }
+            val count = here.count { it.id in vm.selectedReports }
+            Text("Saved files", style = MaterialTheme.typography.titleMedium)
+            SecondaryText("$count selected")
+            here.forEach { document ->
+                IntakeDocument(document, document.id in vm.selectedReports, inThisSection = true,
+                    onSelect = { vm.toggleReport(document, category) }, onPreview = { preview = document })
+            }
+            if (other.isNotEmpty()) {
+                if (here.isNotEmpty()) {
+                    TextButton(onClick = { showOtherFiles = !showOtherFiles }) {
+                        Text(if (showOtherFiles) "Hide other saved files" else "Browse other saved files")
+                    }
+                }
+                if (showOtherFiles || here.isEmpty()) other.forEach { document ->
+                    IntakeDocument(document, document.id in vm.selectedReports, inThisSection = false,
+                        onSelect = { vm.toggleReport(document, category) }, onPreview = { preview = document })
+                }
+            }
+        }
     }
-    BigButton("Next: add documents", onClick = { vm.step = NewVisitStep.REPORTS },
-        enabled = vm.hasDescription && !vm.recorder.isRecording)
+    preview?.let { ReportPreviewDialog(repository, it, onClose = { preview = null }) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IntakeDocument(report: Report, selected: Boolean, inThisSection: Boolean,
+                           onSelect: () -> Unit, onPreview: () -> Unit) {
+    val attachedHere = selected && inThisSection
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (attachedHere)
+        MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(report.originalFilename, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
+            SecondaryText(visitDate(report.uploadedAt))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onPreview) { Text("Preview") }
+                TextButton(onClick = onSelect) {
+                    Text(when {
+                        attachedHere -> "Remove"
+                        selected -> "Move here"
+                        else -> "Add"
+                    })
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun ChooseReports(vm: NewVisitViewModel, onSent: (Visit) -> Unit) {
-    StepIndicator(3)
-    Text("Add your documents", style = MaterialTheme.typography.titleLarge)
-    SecondaryText("Lab reports, prescriptions, or photos of the medicines you take (the strip, bottle or box). " +
-        "We match medicine photos to your prescription. If you have nothing, just continue.")
-    if (vm.preselectedCount > 0) {
-        InfoCard("${vm.preselectedCount} report${if (vm.preselectedCount == 1) " you" else "s you"} added for this visit " +
-            "${if (vm.preselectedCount == 1) "is" else "are"} already ticked.")
+private fun ChooseHealthHistory(vm: NewVisitViewModel) {
+    val draft = vm.historyDraft
+    if (draft != null) {
+        Text("New health history version", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(vm.historyLabel, { vm.historyLabel = it.take(100) }, enabled = !vm.busy,
+            label = { Text("Version name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        HealthProfileFields(draft, vm.busy) { vm.historyDraft = it }
+        BigButton(if (vm.busy) "Saving…" else "Save version", enabled = !vm.busy && vm.historyLabel.isNotBlank() && draft.hasDetails(),
+            onClick = vm::saveHistory)
+        TextButton(enabled = !vm.busy, onClick = vm::closeHistoryEditor) { Text("Cancel") }
+        return
     }
-    val reports = vm.reports
+
+    SecondaryText("Choose the history you want to share with this doctor. You can select more than one version.")
+    val versions = vm.history
     when {
-        reports == null -> Waiting("Loading your reports…")
-        reports.isEmpty() -> SecondaryText("You have no documents yet. You can add one below.")
-        else -> reports.forEach { r ->
-            ReportRow(r, savedOnPhone = vm.isSaved(r), trailing = {
-                Checkbox(checked = r.id in vm.selectedReports, onCheckedChange = { vm.toggleReport(r.id) })
-            }) { vm.toggleReport(r.id) }
+        vm.loading -> Waiting("Loading your health history…")
+        versions == null -> TextButton(onClick = vm::loadHealth) { Text("Retry loading health history") }
+        else -> {
+            val profile = vm.currentProfile
+            if (profile?.hasDetails() == true) {
+                SelectionCard("Current health profile", historyPreview(profile), vm.includeCurrentProfile) {
+                    vm.includeCurrentProfile = !vm.includeCurrentProfile
+                }
+            }
+            versions.forEach { version ->
+                SelectionCard(version.label, listOf(visitDate(version.createdAt), historyPreview(version.profile)).joinToString(" · "),
+                    version.id in vm.selectedHistory) { vm.toggleHistory(version.id) }
+            }
+            if (profile?.hasDetails() != true && versions.isEmpty()) SecondaryText("No health history is saved yet.")
+            BigButton("Add a health history version", secondary = true, onClick = { vm.historyDraft = HealthProfile() })
         }
     }
-    Text("Add a new document", style = MaterialTheme.typography.titleMedium)
-    ReportUploadButtons(enabled = !vm.uploading, onPicked = vm::upload)
-    if (vm.uploading) Waiting("Uploading…")
-    val count = vm.selectedReports.size
-    // Documents are optional: with none ticked the button says so, and the visit goes on.
-    BigButton(
-        if (count == 0) "I have no documents, continue"
-        else "Next: questions ($count document${if (count == 1) "" else "s"})",
-        onClick = { vm.send(onSent) },
-        enabled = !vm.uploading,
-    )
+}
+
+private fun historyPreview(profile: HealthProfile) =
+    listOfNotNull(profile.knownConditions, profile.medicalHistory, profile.familyHistory, profile.otherHealthInfo, profile.place)
+        .filter { it.isNotBlank() }.joinToString(" · ")
+
+@Composable
+private fun SelectionCard(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Checkbox(checked = selected, onCheckedChange = null)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }

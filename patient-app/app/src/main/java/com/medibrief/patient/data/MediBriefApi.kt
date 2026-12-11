@@ -1,8 +1,10 @@
 package com.medibrief.patient.data
 
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.POST
@@ -20,6 +22,12 @@ interface MediBriefApi {
     @PUT("api/patient/profile")
     suspend fun saveHealthProfile(@Body profile: HealthProfile): HealthProfile
 
+    @GET("api/patient/profile/history")
+    suspend fun healthHistory(): List<HealthHistoryVersion>
+
+    @POST("api/patient/profile/history")
+    suspend fun saveHealthHistory(@Body input: NewHealthHistoryVersion): HealthHistoryVersion
+
     @POST("api/auth/login")
     suspend fun login(@Body body: LoginRequest): AuthResponse
 
@@ -34,13 +42,13 @@ interface MediBriefApi {
 
     @Multipart
     @POST("api/reports")
-    suspend fun uploadReport(@Part file: MultipartBody.Part): Report
+    suspend fun uploadReport(@Part file: MultipartBody.Part, @Part("intakeCategory") category: RequestBody?): Report
 
     @Streaming
     @GET("api/reports/{id}/file")
     suspend fun reportFile(@Path("id") id: Long): ResponseBody
 
-    /** Parts: doctorId, audio OR description, and zero or more reportIds. */
+    /** Multipart intake: repeated audio files, typed text, or a previous visit, plus document and history selections. */
     @Multipart
     @POST("api/visits")
     suspend fun createVisit(@Part parts: List<MultipartBody.Part>): Visit
@@ -50,6 +58,19 @@ interface MediBriefApi {
 
     @GET("api/visits/{id}")
     suspend fun visit(@Path("id") id: Long): Visit
+
+    @DELETE("api/visits/{id}")
+    suspend fun discardVisitDraft(@Path("id") id: Long)
+
+    @GET("api/visits/previous-intakes")
+    suspend fun previousIntakes(): List<PreviousIntake>
+
+    @Streaming
+    @GET("api/visits/{id}/recordings/{number}")
+    suspend fun visitRecording(@Path("id") id: Long, @Path("number") number: Int): ResponseBody
+
+    @GET("api/visits/{id}/summary")
+    suspend fun visitSummary(@Path("id") id: Long): VisitSummary
 
     @POST("api/visits/{id}/answers")
     suspend fun answerByText(@Path("id") id: Long, @Body body: AnswerRequest): Visit

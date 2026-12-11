@@ -56,7 +56,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex) {
         // Log the details for developers, but don't leak internals to the client.
-        log.error("Unexpected error", ex);
+        log.error("Request failed | {}", ex.getClass().getSimpleName(), ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Please try again.");
     }
 

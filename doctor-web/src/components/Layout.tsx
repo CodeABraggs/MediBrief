@@ -47,7 +47,7 @@ export default function Layout() {
       </aside>
       <div className="workspace-content">
         <header className="workspace-bar">
-          <span>Workspace</span><Icon name="chevron" /><strong>{current?.label ?? 'Visit record'}</strong>
+          <span>Workspace</span><Icon name="chevron" /><strong>{parent ? 'Visit record' : current?.label}</strong>
           <span className="spacer" />
           <span className="workspace-date"><Icon name="calendar" />{new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</span>
         </header>

@@ -1,25 +1,23 @@
 # The AI agents
 
-MediBrief uses **three agents** and **two AI extraction steps**, split across two providers:
+Set `DEEPSEEK_API_KEY` in `backend/.env` to use DeepSeek Flash for the primary chat and vision workflow. Groq handles all steps when the DeepSeek key is blank or when `AI_DEEPSEEK_ENABLED=false`.
 
-| Step | Class | Provider | Model (default) | Key |
-|---|---|---|---|---|
-| Voice → text | `TranscriptionService` | Groq | `whisper-large-v3-turbo` | `GROQ_API_KEY` |
-| Report, prescription and medicine-photo images → structured text | `ReportExtractionService` | Gemini | `gemini-3.8-flash` | `GEMINI_API_KEY` |
-| Initial summary, then complete summary with the Q&A | `SummaryAgent` | Groq | `openai/gpt-oss-120b` | `GROQ_API_KEY` |
-| Follow-up questions | `FollowUpAgent` | Gemini | `gemini-3.8-flash` | `GEMINI_API_KEY` |
-| Doctor-format summary | `FormatterAgent` | Groq | `openai/gpt-oss-120b` | `GROQ_API_KEY` |
+| Step | Class | DeepSeek workflow | Groq-only workflow |
+|---|---|---|---|
+| Visit recordings → ordered transcript | `TranscriptionService` | Groq `whisper-large-v3-turbo` | Groq `whisper-large-v3-turbo` |
+| Document and medicine images | `ReportExtractionService` | `deepseek-flash` | Groq `qwen/qwen3.8-27b` |
+| Initial and revised summaries | `SummaryAgent` | `deepseek-flash` | Groq `openai/gpt-oss-120b` |
+| Follow-up questions | `FollowUpAgent` | `deepseek-flash` | Groq `openai/gpt-oss-120b` |
+| Doctor-format summary | `FormatterAgent` | `deepseek-flash` | Groq `openai/gpt-oss-120b` |
 
-Why this split: Gemini reads images and handwriting (the Groq text models do not accept images), and
-the Follow-up Agent makes the most calls per visit, so it runs on Gemini to keep Groq's daily token
-limit free for the summary and the formatter.
+Document reading and follow-up can fall back to Groq `qwen/qwen3.8-27b` when the configured primary model differs. `DEEPSEEK_MODEL` overrides the primary DeepSeek model. Use a model that accepts images and supports JSON mode.
 
 Every provider and model comes from `application.yml` (`ai.providers.*`, `ai.agents.*`). Nothing is
 hard-coded in Java, so switching a model (or moving an agent to the other provider) is a config change.
 
 ## How every AI step works
 
-Both Groq and Gemini expose **OpenAI-compatible APIs**, so `AiProvidersConfig` builds Spring AI's OpenAI
+Groq and DeepSeek expose **OpenAI-compatible APIs**, so `AiProvidersConfig` builds Spring AI's OpenAI
 client for each agent with that provider's base URL, key, model and options, and injects it by name
 (e.g. `@Qualifier("summaryChatClient")`). At startup it logs each agent's provider and model (never the
 key) and refuses to start if a key is missing.
@@ -30,7 +28,7 @@ All three agents and the report extractor go through **`AgentCall`**:
    length) and wait if it would push the last minute over ~7,000 tokens (free tier: 8K/min).
 2. **Call the model** in JSON mode (`response_format: json_object`). The system prompt contains the
    exact JSON schema. For the gpt-oss reasoning models, `reasoning_effort: low` keeps reasoning tokens
-   down; only the final answer content is parsed, never the reasoning text.
+   down. DeepSeek is called with thinking disabled so its output budget is available for the JSON response. [DeepSeek JSON output guide](https://api-docs.deepseek.com/guides/json_mode/)
 3. **Rate limits** (`RateLimitRetry`): on HTTP 429 or 5xx, wait for the provider's `retry-after`
    header if it sent one, otherwise 2 s, 4 s, 8 s; after 3 retries the step fails gracefully with a
    message the patient can read.
@@ -50,11 +48,11 @@ sequenceDiagram
     autonumber
     participant P as Patient app
     participant O as VisitOrchestrator
-    participant X as Report Extractor (Gemini vision)
+    participant X as Report Extractor
     participant T as Transcriber (Groq Whisper)
-    participant S as Summary Agent (Groq)
-    participant F as Follow-up Agent (Gemini)
-    participant M as Formatter Agent (Groq)
+    participant S as Summary Agent
+    participant F as Follow-up Agent
+    participant M as Formatter Agent
     participant V as SummaryVerifier (code)
     participant L as Case log (append-only)
 
@@ -97,7 +95,7 @@ sequenceDiagram
 - Retried on 429/5xx like every other call; logged in the agent log (Whisper reports no tokens).
 - An empty transcript becomes "We could not hear any speech… please record again" for the patient.
 
-### ReportExtractionService: Gemini vision
+### ReportExtractionService: vision
 - **When:** right after a document is uploaded, in the background (`@Async`), so the app does not wait.
 - **Input:** the image, or each PDF page rendered to a PNG with PDFBox (first 5 pages), sent as base64
   `image_url` data URLs in the OpenAI-compatible message format.
@@ -116,7 +114,7 @@ sequenceDiagram
 
 ---
 
-## 1. Summary Agent: `SummaryAgent` (Groq), runs twice
+## 1. Summary Agent: `SummaryAgent`
 
 **Pass 1, `run()`: the initial summary.**
 
@@ -134,13 +132,13 @@ sequenceDiagram
 | | |
 |---|---|
 | **Role** | Add everything learned from the follow-up answers, and the patient's corrections from the review page, to the initial summary. |
-| **Input** | Patient profile, initial summary, every question with its answer, the corrections. |
+| **Input** | Patient profile, initial summary, the current description and answers, and the review corrections. |
 | **Output** | `UpdateResult { summary, reasoning }` |
 | **Prompt** | `prompts/summary-update.md` |
-| **Key rules** | Keep every earlier fact and tag. Add answers tagged `[Answer to Q<n>]`, and a "Follow-up questions and answers" group listing every Q&A. A later answer that contradicts an earlier statement wins, and the change is shown. Corrections are tagged `[Patient, corrected]`. "I don't know" goes under "Points to clarify". |
+| **Key rules** | Consolidate supported facts with source tags. Use the patient's latest corrections, flag material disagreements and uncertainty, and keep the literal interview in the case log. |
 | **Guard in code** | Saved once as `UPDATED_SUMMARY`. A "Try again" after the formatter failed reuses it instead of calling the agent again. |
 
-## 2. Follow-up Agent: `FollowUpAgent` (Gemini), the agent loop
+## 2. Follow-up Agent: `FollowUpAgent`
 
 | | |
 |---|---|
@@ -156,7 +154,7 @@ category per question (`general`, `fever`, `cough`, `cold`, `headache`, `stomach
 `diabetes-follow-up`). Every doctor starts with five starter questions and manages the list on the
 website (**Follow-up questions** page). See [agent-loop.md](agent-loop.md).
 
-## 3. Formatter Agent: `FormatterAgent` (Groq)
+## 3. Formatter Agent: `FormatterAgent`
 
 | | |
 |---|---|
@@ -167,22 +165,17 @@ website (**Follow-up questions** page). See [agent-loop.md](agent-loop.md).
 | **Key rules** | Template sections in order ("Not reported" if empty). Lab values from the raw extractions. Keep source tags, corrections, medicine-photo matches and uncertain markers. Readable in under a minute. |
 | **After it runs** | The queue's one-line chief complaint is taken from the complaint (or symptoms/history) section. `SummaryVerifier` (plain code) checks every lab-like value in the summary against the reports and shows visible warnings; it never blocks the doctor. |
 
-New visits use the same consultation layout. The website displays the patient details and saved health history from the visit snapshot and the follow-up Q&A from the case log.
+New visits use the same consultation layout. Doctors can switch between the AI summary and the original responses and documents. Patients see the same summary and verifier warnings in My visits.
 
 ---
 
-## Rate limits to know (free tiers)
+## Provider limits
 
-- **Groq:** `openai/gpt-oss-120b` about 30 requests/min, 8K tokens/min, 200K tokens/day; Whisper about
-  20 requests/min and 2,000/day. The token guard and retries handle the per-minute limits.
-- **Gemini:** limits are per Google Cloud project and shown in AI Studio. On free keys this can be as
-  low as about 20 requests per model per day, while one visit uses about 1 call per document plus up to
-  6 follow-up calls. If you hit it, use a paid key, or move the Follow-up Agent to Groq in
-  `application.yml` (`ai.agents.follow-up.provider: groq`, `model: openai/gpt-oss-120b`).
+The backend retries transient provider errors and limits Groq token usage through `ai.providers.groq.tokens-per-minute`. For current quotas, check the provider account and model settings.
 
 ## Where to look in the demo
 
-- **Doctor website → visit → "AI trace" tab:** every call in order, with provider, model, tokens,
+- **Doctor website → visit → AI activity:** every call in order, with provider, model, tokens,
   time, the agent's own reasoning, and the full input and output.
 - **Database:** `case_entries` (the append-only log) and `agent_logs`.
 - **Smoke test:** `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev,smoke` runs one full visit with

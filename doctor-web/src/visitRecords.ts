@@ -36,7 +36,7 @@ export function useVisitRecords(refreshMs?: number) {
 }
 
 export function newestFirst(a: QueueItem, b: QueueItem) {
-  return Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.visitId - a.visitId;
+  return Date.parse(b.submittedAt) - Date.parse(a.submittedAt) || b.visitId - a.visitId;
 }
 
 export function patientName(record: QueueItem) {

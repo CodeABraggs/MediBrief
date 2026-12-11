@@ -55,7 +55,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**", "/error").permitAll()
                         .requestMatchers("/api/doctor/**").hasRole("DOCTOR")
-                        .requestMatchers("/api/doctors", "/api/patient/profile", "/api/reports/**", "/api/visits/**").hasRole("PATIENT")
+                        .requestMatchers("/api/doctors", "/api/patient/profile", "/api/patient/profile/**", "/api/reports/**", "/api/visits/**").hasRole("PATIENT")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) ->

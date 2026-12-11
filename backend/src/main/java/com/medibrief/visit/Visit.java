@@ -4,6 +4,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.hibernate.annotations.Fetch;
+import org.hibernate.annotations.FetchMode;
+
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -15,6 +18,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
@@ -42,6 +46,15 @@ public class Visit {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "submitted_at", updatable = false, insertable = false)
+    private Instant submittedAt;
+
+    @Column(name = "discarded_at", updatable = false, insertable = false)
+    private Instant discardedAt;
+
+    @Column(name = "client_draft_id", length = 36, updatable = false)
+    private String clientDraftId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private VisitStatus status;
@@ -67,6 +80,22 @@ public class Visit {
     @Column(name = "failure_reason")
     private String failureReason;
 
+    @Column(name = "intake_retry_blocked", nullable = false)
+    private boolean intakeRetryBlocked;
+
+    @Column(name = "intake_recording_path", length = 500, updatable = false)
+    private String intakeRecordingPath;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @Fetch(FetchMode.SELECT)
+    @CollectionTable(name = "visit_recordings", joinColumns = @JoinColumn(name = "visit_id"))
+    @OrderColumn(name = "recording_order")
+    @Column(name = "storage_path", nullable = false, length = 500)
+    private List<String> intakeRecordingPaths = new ArrayList<>();
+
+    @Column(name = "intake_source_visit_id", updatable = false)
+    private Long intakeSourceVisitId;
+
     /** IDs of the reports (from the patient's history) attached to this visit. */
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "visit_reports", joinColumns = @JoinColumn(name = "visit_id"))
@@ -77,10 +106,17 @@ public class Visit {
     }
 
     public Visit(Long patientId, Long doctorId, int maxQuestions, List<Long> reportIds) {
+        this(patientId, doctorId, maxQuestions, reportIds, List.of(), null);
+    }
+
+    public Visit(Long patientId, Long doctorId, int maxQuestions, List<Long> reportIds,
+                 List<String> intakeRecordingPaths, Long intakeSourceVisitId) {
         this.patientId = patientId;
         this.doctorId = doctorId;
         this.maxQuestions = maxQuestions;
         this.reportIds = new ArrayList<>(reportIds);
+        this.intakeRecordingPaths = new ArrayList<>(intakeRecordingPaths);
+        this.intakeSourceVisitId = intakeSourceVisitId;
         this.status = VisitStatus.CREATED;
         this.createdAt = Instant.now();
         this.updatedAt = this.createdAt;
@@ -100,10 +136,12 @@ public class Visit {
         this.failureReason = reason;
     }
 
-    /** "Try again" after a failure: go back to the follow-up stage. */
-    public void resumeAfterFailure() {
-        this.status = VisitStatus.FOLLOW_UP;
-        this.failureReason = null;
+    void blockIntakeRetry() {
+        intakeRetryBlocked = true;
+    }
+
+    boolean isIntakeRetryBlocked() {
+        return intakeRetryBlocked;
     }
 
     public Long getId() {
@@ -124,6 +162,22 @@ public class Visit {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public Instant getSubmittedAt() {
+        return submittedAt;
+    }
+
+    public Instant getDiscardedAt() {
+        return discardedAt;
+    }
+
+    public String getClientDraftId() {
+        return clientDraftId;
+    }
+
+    void setClientDraftId(String clientDraftId) {
+        this.clientDraftId = clientDraftId;
     }
 
     public VisitStatus getStatus() {
@@ -184,5 +238,14 @@ public class Visit {
 
     public List<Long> getReportIds() {
         return reportIds;
+    }
+
+    public List<String> getIntakeRecordingPaths() {
+        if (intakeRecordingPaths.isEmpty() && intakeRecordingPath != null) return List.of(intakeRecordingPath);
+        return List.copyOf(intakeRecordingPaths);
+    }
+
+    public Long getIntakeSourceVisitId() {
+        return intakeSourceVisitId;
     }
 }

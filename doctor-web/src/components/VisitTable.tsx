@@ -20,7 +20,7 @@ export default function VisitTable({ items, today = false, empty }: { items: Que
           <tr key={item.visitId}>
             <td className="record-patient">
               <Link className="record-link" to={`/visits/${item.visitId}`} state={{ from: pathname + search }}
-                aria-label={`Open visit ${item.visitId} for ${patientName(item)}, ${formatDateTime(item.createdAt)}`}>
+                aria-label={`Open visit ${item.visitId} for ${patientName(item)}, ${formatDateTime(item.submittedAt)}`}>
                 <span className="avatar" aria-hidden="true">{initials(item.patientName)}</span>
                 <span><strong>{patientName(item)}</strong><small>{patientLine(item.patientAge, item.patientGender) || `Visit #${item.visitId}`}</small></span>
               </Link>
@@ -30,7 +30,7 @@ export default function VisitTable({ items, today = false, empty }: { items: Que
               {item.hasWarnings && <span className="warn-dot" aria-label="Values to check" title="Values to check"><Icon name="alert" /></span>}
               {item.complaintCategory && <small>{titleCase(item.complaintCategory)}</small>}
             </td>
-            <td className="record-date muted">{today ? formatTime(item.createdAt) : formatDateTime(item.createdAt)}</td>
+            <td className="record-date muted">{today ? formatTime(item.submittedAt) : formatDateTime(item.submittedAt)}</td>
             <td className="record-status"><StatusBadge status={item.status} /><Icon className="row-arrow" name="chevron" /></td>
           </tr>
         ))}

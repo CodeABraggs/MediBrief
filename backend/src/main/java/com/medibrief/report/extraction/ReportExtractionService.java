@@ -29,6 +29,8 @@ import org.springframework.util.MimeTypeUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.medibrief.ai.AgentCall;
+import com.medibrief.ai.AgentStepException;
+import com.medibrief.ai.AiFailure;
 import com.medibrief.ai.PromptLoader;
 import com.medibrief.config.AiProperties;
 import com.medibrief.report.Confidence;
@@ -40,7 +42,7 @@ import com.medibrief.storage.FileTypeDetector;
 import com.medibrief.storage.StorageService;
 
 /**
- * Reads an uploaded report or prescription with Gemini's vision model and stores the result.
+ * Reads reports and prescriptions with the configured vision provider, with Groq as a fallback.
  *
  * Images are sent as base64 data URLs in the OpenAI-compatible message format; each PDF
  * page is first rendered to a PNG with Apache PDFBox (at most the first 5 pages).
@@ -51,6 +53,12 @@ public class ReportExtractionService {
 
     public static final String AGENT_NAME = "ReportExtractor";
     private static final String PROMPT = "report-extraction.md";
+    private static final int GROQ_MAX_IMAGES = 3;
+    // Leave room for the prompts and JSON around the base64 images in Groq's 20 MB request.
+    private static final int GROQ_IMAGE_PAYLOAD_BUDGET = 19_900_000;
+    private static final int DEEPSEEK_MAX_IMAGES = 600;
+    // Reserve space for message text and JSON framing within the provider's 48 MiB request limit.
+    private static final int DEEPSEEK_IMAGE_PAYLOAD_BUDGET = 47 * 1024 * 1024;
     private static final Logger log = LoggerFactory.getLogger(ReportExtractionService.class);
     private static final String USER_INSTRUCTION =
             "Extract the information from this medical document. If there are several images, "
@@ -59,6 +67,9 @@ public class ReportExtractionService {
     private final AgentCall agentCall;
     private final ChatClient client;
     private final AiProperties.Agent settings;
+    private final ChatClient fallbackClient;
+    private final AiProperties.Agent fallbackSettings;
+    private final boolean fallbackEnabled;
     private final PromptLoader prompts;
     private final ReportRepository reportRepository;
     private final StorageService storageService;
@@ -67,13 +78,20 @@ public class ReportExtractionService {
 
     public ReportExtractionService(AgentCall agentCall,
                                    @Qualifier("reportExtractionChatClient") ChatClient client,
+                                   @Qualifier("reportExtractionFallbackChatClient") ChatClient fallbackClient,
                                    AiProperties ai, PromptLoader prompts,
                                    ReportRepository reportRepository, StorageService storageService,
                                    ObjectMapper objectMapper,
+                                   @Value("${app.reports.vision-fallback-enabled}") boolean fallbackEnabled,
                                    @Value("${app.reports.max-pdf-pages}") int maxPdfPages) {
         this.agentCall = agentCall;
         this.client = client;
         this.settings = ai.agents().reportExtraction();
+        this.fallbackClient = fallbackClient;
+        this.fallbackSettings = ai.agents().reportExtractionFallback();
+        this.fallbackEnabled = fallbackEnabled
+                && !(settings.provider().equals(fallbackSettings.provider())
+                        && settings.model().equals(fallbackSettings.model()));
         this.prompts = prompts;
         this.reportRepository = reportRepository;
         this.storageService = storageService;
@@ -94,14 +112,7 @@ public class ReportExtractionService {
             return; // deleted, or already processed
         }
         try {
-            List<Media> images = toImages(report);
-            ReportExtraction extraction = agentCall.run(new AgentCall.Request(AGENT_NAME, settings, client, PROMPT,
-                            prompts.load("report-extraction"),
-                            USER_INSTRUCTION + "\n(File: " + report.getOriginalFilename() + ")",
-                            images, null, reportId),
-                    ReportExtraction.class,
-                    e -> "Read as " + (e.reportType() == null ? ReportType.OTHER : e.reportType())
-                            + " with overall confidence " + (e.confidence() == null ? Confidence.LOW : e.confidence()));
+            ReportExtraction extraction = readReport(report, toImages(report));
 
             report.completeExtraction(
                     extraction.reportType() == null ? ReportType.OTHER : extraction.reportType(),
@@ -111,10 +122,84 @@ public class ReportExtractionService {
                     extraction.confidence() == null ? Confidence.LOW : extraction.confidence());
             reportRepository.save(report);
         } catch (Exception e) {
-            log.warn("Extraction failed for report {}: {}", reportId, e.getMessage());
+            String reason = AiFailure.describe(e);
+            log.warn("Report #{} | extraction failed | {}", reportId, reason, e);
             report.failExtraction(truncate("Could not read this report: " + e.getMessage(), 1000));
             reportRepository.save(report);
         }
+    }
+
+    private ReportExtraction readReport(Report report, List<Media> images) {
+        String systemPrompt = prompts.load("report-extraction");
+        String instruction = USER_INSTRUCTION + "\n(File: " + report.getOriginalFilename() + ")";
+        try {
+            return readWithProvider(report.getId(), settings, client, systemPrompt, instruction, images);
+        } catch (AgentStepException primaryFailure) {
+            if (!fallbackEnabled) {
+                throw primaryFailure;
+            }
+            log.warn("Report #{} | {} | trying {} / {}", report.getId(), AiFailure.describe(primaryFailure),
+                    fallbackSettings.provider(), fallbackSettings.model());
+            try {
+                return readWithProvider(report.getId(), fallbackSettings, fallbackClient, systemPrompt, instruction, images);
+            } catch (AgentStepException fallbackFailure) {
+                fallbackFailure.addSuppressed(primaryFailure);
+                throw fallbackFailure;
+            }
+        }
+    }
+
+    private ReportExtraction readWithProvider(Long reportId, AiProperties.Agent agent, ChatClient chat,
+                                               String systemPrompt, String instruction, List<Media> images) {
+        boolean deepseek = "deepseek".equals(agent.provider());
+        return readBatches(reportId, agent, chat, systemPrompt, instruction, images,
+                deepseek ? DEEPSEEK_MAX_IMAGES : GROQ_MAX_IMAGES,
+                deepseek ? DEEPSEEK_IMAGE_PAYLOAD_BUDGET : GROQ_IMAGE_PAYLOAD_BUDGET);
+    }
+
+    private ReportExtraction readBatches(Long reportId, AiProperties.Agent agent, ChatClient chat, String systemPrompt,
+                                         String instruction, List<Media> images, int maxImages, int payloadBudget) {
+        List<ReportExtraction> parts = new ArrayList<>();
+        List<List<Media>> batches = imageBatches(images, maxImages, payloadBudget, agent.provider());
+        int firstPage = 1;
+        for (List<Media> batch : batches) {
+            int lastPage = firstPage + batch.size() - 1;
+            String batchInstruction = instruction + "\nRead only the supplied pages ("
+                    + firstPage + " to " + lastPage + " of " + images.size() + ").";
+            parts.add(readImages(reportId, agent, chat, systemPrompt, batchInstruction, batch));
+            firstPage = lastPage + 1;
+        }
+        return parts.size() == 1 ? parts.getFirst() : ReportExtraction.combine(parts);
+    }
+
+    private ReportExtraction readImages(Long reportId, AiProperties.Agent agent, ChatClient chat,
+                                        String systemPrompt, String instruction, List<Media> images) {
+        return agentCall.run(new AgentCall.Request(AGENT_NAME, agent, chat, PROMPT,
+                        systemPrompt, instruction, images, null, reportId),
+                ReportExtraction.class,
+                e -> "Read as " + (e.reportType() == null ? ReportType.OTHER : e.reportType())
+                        + " with overall confidence " + (e.confidence() == null ? Confidence.LOW : e.confidence()));
+    }
+
+    private static List<List<Media>> imageBatches(List<Media> images, int maxImages, int payloadBudget, String provider) {
+        List<List<Media>> batches = new ArrayList<>();
+        List<Media> batch = new ArrayList<>();
+        int batchBytes = 0;
+        for (Media image : images) {
+            int encodedBytes = ((image.getDataAsByteArray().length + 2) / 3) * 4;
+            if (encodedBytes > payloadBudget) {
+                throw new AgentStepException("An image exceeds the " + provider + " report reader's request size limit.", null);
+            }
+            if (batch.size() == maxImages || batchBytes + encodedBytes > payloadBudget) {
+                batches.add(batch);
+                batch = new ArrayList<>();
+                batchBytes = 0;
+            }
+            batch.add(image);
+            batchBytes += encodedBytes;
+        }
+        batches.add(batch);
+        return batches;
     }
 
     /** Images are sent as they are; each PDF page is rendered to a PNG image first. */

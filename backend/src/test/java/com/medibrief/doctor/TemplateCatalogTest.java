@@ -14,7 +14,7 @@ class TemplateCatalogTest {
     void loadsThePredefinedTemplatesInOrderWithTheirSections() {
         assertThat(catalog.all()).extracting(TemplateCatalog.SummaryTemplate::id).containsExactly("consultation");
         assertThat(catalog.defaultTemplate().sections()).containsExactly(
-                "Symptoms", "Main problem", "Current medication", "Lab reports", "Health history");
+                "Main problem", "Symptoms", "Current medication", "Lab reports", "Health history");
         assertThat(catalog.find("quick")).isEmpty();
     }
 

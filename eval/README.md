@@ -100,8 +100,8 @@ See [`results-summary.md`](results-summary.md) for the latest generated numbers.
 was written after the run recorded there.
 
 > **Note:** the results below come from the **previous AI layer** (all agents through the FreeLLM API
-> router). The AI layer has since been rebuilt (Groq Whisper + gpt-oss-120b for summary/formatter,
-> Gemini for vision and follow-up; see `docs/agents.md`), with new prompts. Re-run the evaluation with the
+> router). The AI layer now uses Groq Whisper for transcription and supports DeepSeek Flash for chat
+> and vision (see `docs/agents.md`), with new prompts. Re-run the evaluation with the
 > new keys to get current numbers. The runner now waits 20 s between cases to stay under the free-tier limits.
 >
 > Since then the visit flow changed too: follow-up questions are no longer fixed "question bank" files. The

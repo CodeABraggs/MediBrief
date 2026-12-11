@@ -1,10 +1,15 @@
 package com.medibrief.visit;
 
 import java.util.List;
+import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,6 +25,8 @@ import com.medibrief.visit.dto.AnswerRequest;
 import com.medibrief.visit.dto.ReviewDtos.ReviewDto;
 import com.medibrief.visit.dto.ReviewDtos.SubmitRequest;
 import com.medibrief.visit.dto.VisitDto;
+import com.medibrief.visit.dto.VisitDto.PreviousIntake;
+import com.medibrief.visit.dto.VisitSummary;
 
 import jakarta.validation.Valid;
 
@@ -40,15 +47,20 @@ public class VisitController {
         this.visitService = visitService;
     }
 
-    /** multipart: doctorId, audio (voice) OR description (typed), reportIds (optional, repeated). */
+    /** Multipart intake with exactly one description source and optional report IDs. */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public VisitDto create(@AuthenticationPrincipal AuthUser user,
                            @RequestParam Long doctorId,
-                           @RequestParam(required = false) MultipartFile audio,
+                           @RequestParam(required = false) List<MultipartFile> audio,
                            @RequestParam(required = false) String description,
-                           @RequestParam(required = false) List<Long> reportIds) {
-        return visitService.createVisit(user.id(), doctorId, audio, description, reportIds);
+                           @RequestParam(required = false) List<Long> reportIds,
+                           @RequestParam(required = false) Long previousVisitId,
+                           @RequestParam(required = false) Boolean includeCurrentProfile,
+                           @RequestParam(required = false) List<Long> healthHistoryIds,
+                           @RequestParam(required = false) UUID clientDraftId) {
+        return visitService.createVisit(user.id(), doctorId, audio, description, reportIds, previousVisitId,
+                includeCurrentProfile, healthHistoryIds, clientDraftId);
     }
 
     @GetMapping
@@ -59,6 +71,30 @@ public class VisitController {
     @GetMapping("/{id}")
     public VisitDto get(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
         return visitService.getForPatient(user.id(), id);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void discardDraft(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        visitService.discardDraft(user.id(), id);
+    }
+
+    @GetMapping("/previous-intakes")
+    public List<PreviousIntake> previousIntakes(@AuthenticationPrincipal AuthUser user) {
+        return visitService.previousIntakes(user.id());
+    }
+
+    @GetMapping("/{id}/recordings/{number}")
+    public ResponseEntity<Resource> recording(@AuthenticationPrincipal AuthUser user,
+                                              @PathVariable Long id, @PathVariable int number) {
+        var recording = visitService.recording(user.id(), id, number);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(recording.contentType())).body(recording.content());
+    }
+
+    @GetMapping("/{id}/summary")
+    public VisitSummary summary(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return visitService.summary(user.id(), id);
     }
 
     /** Typed answer: JSON { "answerText": "..." } */

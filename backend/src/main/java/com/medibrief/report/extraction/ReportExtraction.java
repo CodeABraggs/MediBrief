@@ -1,6 +1,9 @@
 package com.medibrief.report.extraction;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 import com.medibrief.report.Confidence;
@@ -48,6 +51,26 @@ public record ReportExtraction(
             String frequency,
             @JsonPropertyDescription("LOW if the name or dose is hard to read")
             Confidence confidence) {
+    }
+
+    /** Combines the page batches in document order, keeping all distinct rows. */
+    static ReportExtraction combine(List<ReportExtraction> parts) {
+        ReportType type = parts.stream().map(ReportExtraction::reportType)
+                .filter(value -> value != null && value != ReportType.OTHER)
+                .findFirst().orElse(ReportType.OTHER);
+        String date = parts.stream().map(ReportExtraction::reportDate)
+                .filter(value -> value != null && !value.isBlank()).findFirst().orElse(null);
+        String lab = parts.stream().map(ReportExtraction::labName)
+                .filter(value -> value != null && !value.isBlank()).findFirst().orElse(null);
+        List<LabFinding> findings = parts.stream().map(ReportExtraction::findings)
+                .flatMap(Stream::ofNullable).flatMap(List::stream).filter(Objects::nonNull).distinct().toList();
+        List<Medication> medications = parts.stream().map(ReportExtraction::medications)
+                .flatMap(Stream::ofNullable).flatMap(List::stream).filter(Objects::nonNull).distinct().toList();
+        String notes = parts.stream().map(ReportExtraction::otherText)
+                .filter(value -> value != null && !value.isBlank()).distinct().collect(Collectors.joining("\n"));
+        Confidence confidence = parts.stream().map(part -> Objects.requireNonNullElse(part.confidence(), Confidence.LOW))
+                .max(Confidence::compareTo).orElse(Confidence.LOW);
+        return new ReportExtraction(type, date, lab, findings, medications, notes.isEmpty() ? null : notes, confidence);
     }
 
     /**

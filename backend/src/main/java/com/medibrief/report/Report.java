@@ -19,6 +19,7 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "reports")
 public class Report {
+    public enum IntakeCategory { REPORT, PRESCRIPTION_OR_MEDICINE }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -42,6 +43,10 @@ public class Report {
     @Enumerated(EnumType.STRING)
     @Column(name = "report_type")
     private ReportType reportType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "intake_category", length = 30, updatable = false)
+    private IntakeCategory intakeCategory;
 
     @Column(name = "report_date")
     private LocalDate reportDate;
@@ -67,12 +72,17 @@ public class Report {
     }
 
     public Report(Long patientId, String originalFilename, String contentType, String storagePath) {
+        this(patientId, originalFilename, contentType, storagePath, null);
+    }
+
+    public Report(Long patientId, String originalFilename, String contentType, String storagePath, IntakeCategory intakeCategory) {
         this.patientId = patientId;
         this.originalFilename = originalFilename;
         this.contentType = contentType;
         this.storagePath = storagePath;
         this.uploadedAt = Instant.now();
         this.extractionStatus = ExtractionStatus.PENDING;
+        this.intakeCategory = intakeCategory;
     }
 
     /**
@@ -124,6 +134,12 @@ public class Report {
 
     public ReportType getReportType() {
         return reportType;
+    }
+
+    public IntakeCategory getIntakeCategory() {
+        if (intakeCategory != null) return intakeCategory;
+        return reportType == ReportType.PRESCRIPTION || reportType == ReportType.MEDICINE
+                ? IntakeCategory.PRESCRIPTION_OR_MEDICINE : IntakeCategory.REPORT;
     }
 
     public LocalDate getReportDate() {

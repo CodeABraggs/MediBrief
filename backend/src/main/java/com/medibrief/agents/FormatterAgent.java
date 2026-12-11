@@ -16,8 +16,7 @@ import com.medibrief.config.AiProperties;
  * FORMATTER AGENT (Groq, openai/gpt-oss-120b by default). The last step.
  *
  * Input:  the doctor's summary template, patient profile, the COMPLETE SUMMARY from the
- *         Summary Agent's second pass (which already contains every follow-up question and
- *         answer), and the RAW report extractions.
+ *         Summary Agent's second pass, and the RAW report extractions.
  * Output: the final summary in exactly the doctor's format.
  *
  * This is the only place where the doctor's structure is created. Lab values are taken
@@ -56,7 +55,7 @@ public class FormatterAgent {
                 PATIENT PROFILE:
                 %s
 
-                COMPLETE SUMMARY (from the Summary Agent, includes the follow-up questions and answers):
+                COMPLETE SUMMARY (from the Summary Agent, includes facts from the follow-up answers):
                 %s
 
                 RAW REPORT EXTRACTIONS (use these for all report values):

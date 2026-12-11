@@ -32,7 +32,7 @@ import com.medibrief.visit.VisitStatus;
  * Manual smoke test with the REAL AI keys (dev profile only). Runs one full synthetic visit:
  *
  *   voice (resources/smoke/sample-voice.wav) -> Groq Whisper -> transcript
- *   a drawn lab report -> Gemini vision -> extraction
+ *   a drawn lab report -> vision model -> extraction
  *   Summary Agent -> Follow-up loop (scripted answers) -> Formatter Agent -> verifier
  *
  * then prints the final summary and every AI call (provider, model, tokens) and exits.

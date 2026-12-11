@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 
 import com.medibrief.agentlog.AgentLogService;
 import com.medibrief.ai.AgentStepException;
+import com.medibrief.ai.AiFailure;
 import com.medibrief.ai.AiUnavailableException;
 import com.medibrief.ai.RateLimitRetry;
 import com.medibrief.common.ApiException;
@@ -60,7 +61,9 @@ public class TranscriptionService {
         try {
             text = retry.call(AGENT_NAME, () -> whisper.call(new AudioTranscriptionPrompt(file)).getResult().getOutput());
         } catch (RuntimeException e) {
-            log.warn("Transcription failed for visit {}: {}", visitId, e.getMessage());
+            if (visitId == null) {
+                log.warn("Transcription failed | {}", AiFailure.describe(e), e);
+            }
             record(visitId, input, "ERROR: " + e.getMessage(), start, false);
             throw new AgentStepException(e instanceof AiUnavailableException ? e.getMessage()
                     : "Could not transcribe the recording: " + e.getMessage(), e);

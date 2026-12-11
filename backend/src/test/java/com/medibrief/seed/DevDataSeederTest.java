@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.medibrief.report.ExtractionStatus;
@@ -18,10 +19,12 @@ class DevDataSeederTest {
 
     @Autowired UserRepository userRepository;
     @Autowired ReportRepository reportRepository;
+    @Autowired PasswordEncoder passwords;
 
     @Test
     void seedsDemoUsersAndExtractedReports() {
         assertThat(userRepository.count()).isEqualTo(4);
+        assertThat(userRepository.findAll()).allMatch(user -> passwords.matches("qwerty123", user.getPasswordHash()));
         assertThat(reportRepository.findAll()).hasSize(3)
                 .allSatisfy(r -> {
                     assertThat(r.getExtractionStatus()).isEqualTo(ExtractionStatus.DONE);

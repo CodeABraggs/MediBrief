@@ -4,6 +4,8 @@ package com.medibrief.caselog;
 public enum CaseEntryType {
     /** What the patient said (Whisper transcript) or typed at the start. */
     TRANSCRIPT,
+    /** A completed clip, in upload order, for retrying a partially transcribed intake. */
+    RECORDING_TRANSCRIPT,
     /** A snapshot of one attached report, as read by the vision model. */
     REPORT_EXTRACTION,
     /** Summary Agent, first pass: transcript + reports. */

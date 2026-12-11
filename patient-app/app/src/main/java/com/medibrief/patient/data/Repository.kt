@@ -7,11 +7,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Interceptor
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.buffer
+import okio.source
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -22,6 +27,14 @@ import java.util.concurrent.TimeUnit
 
 /** A friendly error the screens can show directly. */
 class AppException(message: String) : Exception(message)
+
+class VisitAudioFile internal constructor(val name: String, internal val body: RequestBody) {
+    val size: Long get() = body.contentLength()
+}
+
+private const val MAX_UPLOAD_FILE_BYTES = 15L * 1024 * 1024
+internal const val MAX_VISIT_AUDIO_TOTAL_BYTES = 60L * 1024 * 1024
+private data class PickedFile(val name: String?, val mime: MediaType, val bytes: ByteArray)
 
 /**
  * The only class that talks to the backend. Screens call these suspend functions;
@@ -80,17 +93,17 @@ class Repository(private val context: Context, val session: SessionStore) {
     suspend fun reports() = call { api().reports() }
 
     /** Uploads a photo or PDF picked by the patient. */
-    suspend fun uploadReport(uri: Uri) = call {
-        val resolver = context.contentResolver
-        val mime = resolver.getType(uri) ?: "image/jpeg"
-        val bytes = withContext(Dispatchers.IO) {
-            resolver.openInputStream(uri)?.use { it.readBytes() }
-        } ?: throw AppException("Could not read the selected file")
-        val name = displayName(uri) ?: if (mime == "application/pdf") "report.pdf" else "report.jpg"
+    suspend fun uploadReport(uri: Uri, category: IntakeCategory? = null) = call {
+        val (name, mime, bytes) = withContext(Dispatchers.IO) { readSelectedFile(uri) }
         val report = api().uploadReport(
-            MultipartBody.Part.createFormData("file", name, bytes.toRequestBody(mime.toMediaType())))
+            MultipartBody.Part.createFormData("file", name ?: "report", bytes.toRequestBody(mime)),
+            category?.name?.toRequestBody())
         // Keep a copy on the phone straight away, so it opens even without internet.
-        withContext(Dispatchers.IO) { localReports.save(report, bytes) }
+        withContext(Dispatchers.IO) {
+            try { localReports.save(report, bytes) } catch (_: IOException) {
+                // The upload succeeded. The report viewer can fetch it from the server.
+            }
+        }
         report
     }
 
@@ -114,15 +127,73 @@ class Repository(private val context: Context, val session: SessionStore) {
 
     suspend fun saveHealthProfile(profile: HealthProfile) = call { api().saveHealthProfile(profile) }
 
+    suspend fun healthHistory() = call { api().healthHistory() }
+
+    suspend fun saveHealthHistory(label: String, profile: HealthProfile) = call {
+        api().saveHealthHistory(NewHealthHistoryVersion(label, profile))
+    }
+
     suspend fun visits() = call { api().visits() }
 
     suspend fun visit(id: Long) = call { api().visit(id) }
 
-    suspend fun createVisit(doctorId: Long, audio: File?, description: String?, reportIds: List<Long>) = call {
+    suspend fun discardVisitDraft(id: Long) = call { api().discardVisitDraft(id) }
+
+    internal fun intakeDraftStore(): IntakeDraftStore? = session.session.value?.userId?.let { userId ->
+        IntakeDraftStore(context.noBackupFilesDir, session.serverUrl, userId)
+    }
+
+    suspend fun previousIntakes() = call { api().previousIntakes() }
+
+    suspend fun downloadRecording(visitId: Long, number: Int, destination: File) = call {
+        withContext(Dispatchers.IO) {
+            api().visitRecording(visitId, number).use { body ->
+                body.byteStream().use { input -> destination.outputStream().use { input.copyTo(it) } }
+            }
+        }
+    }
+
+    suspend fun visitSummary(id: Long) = call { api().visitSummary(id) }
+
+    suspend fun importVisitAudio(uri: Uri): VisitAudioFile = withContext(Dispatchers.IO) {
+        val (name, mime, bytes) = readSelectedFile(uri)
+        VisitAudioFile(name ?: "recording", bytes.toRequestBody(mime))
+    }
+
+    private fun readSelectedFile(uri: Uri): PickedFile {
+        val resolver = context.contentResolver
+        try {
+            val bytes = resolver.openInputStream(uri)?.source()?.buffer()?.use { source ->
+                if (source.request(MAX_UPLOAD_FILE_BYTES + 1)) {
+                    throw AppException("Choose a file that is 15 MB or smaller.")
+                }
+                source.readByteArray()
+            } ?: throw AppException("Could not open this file. Choose another file.")
+            if (bytes.isEmpty()) throw AppException("The file is empty. Choose another file.")
+            val name = displayName(uri)?.takeIf { it.isNotBlank() }
+            val mime = resolver.getType(uri)?.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+            return PickedFile(name, mime, bytes)
+        } catch (e: IOException) {
+            throw AppException("Could not read this file. Choose another file.")
+        } catch (e: SecurityException) {
+            throw AppException("Could not access this file. Choose another file.")
+        }
+    }
+
+    suspend fun createVisit(doctorId: Long, audio: File?, importedAudio: List<VisitAudioFile>, description: String?,
+                            reportIds: List<Long>, previousVisitId: Long?, includeCurrentProfile: Boolean,
+                            healthHistoryIds: List<Long>, clientDraftId: String? = null) = call {
         val parts = mutableListOf(MultipartBody.Part.createFormData("doctorId", doctorId.toString()))
         if (audio != null) parts += audioPart(audio)
+        importedAudio.forEach { file ->
+            parts += MultipartBody.Part.createFormData("audio", file.name, file.body)
+        }
         if (!description.isNullOrBlank()) parts += MultipartBody.Part.createFormData("description", description.trim())
+        if (previousVisitId != null) parts += MultipartBody.Part.createFormData("previousVisitId", previousVisitId.toString())
         reportIds.forEach { parts += MultipartBody.Part.createFormData("reportIds", it.toString()) }
+        parts += MultipartBody.Part.createFormData("includeCurrentProfile", includeCurrentProfile.toString())
+        healthHistoryIds.forEach { parts += MultipartBody.Part.createFormData("healthHistoryIds", it.toString()) }
+        if (clientDraftId != null) parts += MultipartBody.Part.createFormData("clientDraftId", clientDraftId)
         api().createVisit(parts)
     }
 

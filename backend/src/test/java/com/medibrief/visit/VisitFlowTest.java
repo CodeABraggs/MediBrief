@@ -2,6 +2,8 @@ package com.medibrief.visit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -12,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.net.http.HttpTimeoutException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,6 +23,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.audio.transcription.AudioTranscription;
 import org.springframework.ai.audio.transcription.AudioTranscriptionPrompt;
 import org.springframework.ai.audio.transcription.AudioTranscriptionResponse;
@@ -32,16 +37,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.client.ResourceAccessException;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.medibrief.agentlog.AgentLog;
 import com.medibrief.agentlog.AgentLogService;
+import com.medibrief.ai.ProviderBusyException;
 import com.medibrief.caselog.CaseEntry;
 import com.medibrief.caselog.CaseEntryType;
 import com.medibrief.caselog.CaseLogService;
@@ -77,11 +85,13 @@ class VisitFlowTest {
     @Autowired StorageService storageService;
     @Autowired CaseLogService caseLog;
     @Autowired AgentLogService agentLogService;
+    @Autowired JdbcTemplate jdbc;
 
     // Each agent has its own chat model bean; all three are replaced by mocks that
     // answer like the agent would (see fakeModel). Whisper is mocked separately.
     @MockitoBean(name = "summaryChatModel") ChatModel summaryModel;
     @MockitoBean(name = "followUpChatModel") ChatModel followUpModel;
+    @MockitoBean(name = "followUpFallbackChatModel") ChatModel followUpFallbackModel;
     @MockitoBean(name = "formatterChatModel") ChatModel formatterModel;
     @MockitoBean TranscriptionModel whisper;
 
@@ -110,6 +120,8 @@ class VisitFlowTest {
             when(model.getDefaultOptions()).thenReturn(ChatOptions.builder().build());
             when(model.call(any(Prompt.class))).thenAnswer(inv -> fakeModel(inv.getArgument(0)));
         }
+        when(followUpFallbackModel.getDefaultOptions()).thenReturn(ChatOptions.builder().build());
+        when(followUpFallbackModel.call(any(Prompt.class))).thenReturn(FakeLlm.reply("not JSON"));
         when(whisper.call(any(AudioTranscriptionPrompt.class))).thenReturn(new AudioTranscriptionResponse(
                 new AudioTranscription("I have had fever for three days with chills.")));
     }
@@ -157,6 +169,14 @@ class VisitFlowTest {
                 .andExpect(jsonPath("$.pendingQuestion").value("Do you get chills or shivering?"))
                 .andExpect(jsonPath("$.questionsAsked").value(1)));
         long visitId = visit.get("id").asLong();
+        mockMvc.perform(get("/api/doctor/visits").header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/doctor/visits/" + visitId + "/agent-logs").header("Authorization", doctor.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/doctor/reports/" + reportId + "/file").header("Authorization", doctor.bearer()))
+                .andExpect(status().isNotFound());
 
         // 2. Answer -> second question
         answer(patient, visitId, "Yes, at night.")
@@ -180,6 +200,8 @@ class VisitFlowTest {
                 .andExpect(jsonPath("$.editable").value(true));
 
         // 5. The patient corrects one answer and submits -> Summary Agent pass 2 -> formatter -> READY
+        mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
+                .andExpect(status().isNotFound());
         mockMvc.perform(post("/api/visits/" + visitId + "/submit").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"answers\": [{\"number\": 2, \"answer\": \"Paracetamol 500 mg twice a day.\"},"
                                 + " {\"number\": 1, \"answer\": \"Yes, at night.\"}]}")
@@ -213,6 +235,7 @@ class VisitFlowTest {
                 .contains("Are you allergic to any medicine or food?");
         // Pass 2 got every question and answer plus the correction...
         assertThat(logs.get(4).getInputText()).contains("Q2: Which medicines have you already taken?")
+                .contains("A2: Paracetamol 500 mg twice a day.").doesNotContain("A2: Paracetamol 650 mg.")
                 .contains("corrected the answer to Q2 to: Paracetamol 500 mg twice a day.");
         // ...and the formatter got the complete summary from pass 2.
         assertThat(logs.get(5).getInputText()).contains("COMPLETE SUMMARY").contains("Chills at night [Answer to Q1]");
@@ -228,10 +251,11 @@ class VisitFlowTest {
                         .header("Authorization", doctor.bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].visitId").value(visitId))
+                .andExpect(jsonPath("$[0].submittedAt").exists())
                 .andExpect(jsonPath("$[0].chiefComplaint").value("Fever for 3 days")) // first line of the summary
                 .andExpect(jsonPath("$[0].hasWarnings").value(true));
 
-        mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
+        JsonNode doctorDetail = json(mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.summaryTemplateId").value("consultation"))
                 .andExpect(jsonPath("$.finalSummary").value(org.hamcrest.Matchers.containsString("Haemoglobin 10.2")))
@@ -240,7 +264,30 @@ class VisitFlowTest {
                 .andExpect(jsonPath("$.transcript").value("I have fever for 3 days."))
                 .andExpect(jsonPath("$.caseLog.length()").value(12))
                 .andExpect(jsonPath("$.reports[0].id").value(reportId))
-                .andExpect(jsonPath("$.patient.age").value(40));
+                .andExpect(jsonPath("$.patient.age").value(40)));
+        String summaryUrl = "/api/visits/" + visitId + "/summary";
+        JsonNode patientSummary = json(mockMvc.perform(get(summaryUrl).header("Authorization", patient.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sections[0].title").value("Chief complaint")));
+        assertThat(patientSummary).isEqualTo(doctorDetail.get("summary"));
+        LoggedIn otherPatient = TestAuth.newPatient(mockMvc, objectMapper);
+        mockMvc.perform(get(summaryUrl).header("Authorization", otherPatient.bearer())).andExpect(status().isNotFound());
+
+        String consultationUrl = "/api/doctor/visits/" + visitId + "/consultation";
+        String note = "{\"insights\":\"Reviewed attached report.\",\"medicines\":\"Doctor-entered instructions\"}";
+        mockMvc.perform(put(consultationUrl).header("Authorization", otherDoctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(note))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put(consultationUrl).header("Authorization", patient.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(note))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put(consultationUrl).header("Authorization", doctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(note))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.savedAt").exists());
+        mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$.consultation.insights").value("Reviewed attached report."))
+                .andExpect(jsonPath("$.consultation.medicines").value("Doctor-entered instructions"));
+        assertThat(json(mockMvc.perform(get(summaryUrl).header("Authorization", patient.bearer())))).isEqualTo(patientSummary);
         mockMvc.perform(get("/api/doctor/visits/" + visitId + "/agent-logs").header("Authorization", doctor.bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(6))
@@ -310,21 +357,205 @@ class VisitFlowTest {
         assertThat(caseLog.getEntries(visitId, CaseEntryType.TRANSCRIPT)).singleElement()
                 .extracting(CaseEntry::getContent).isEqualTo("I have had fever for three days with chills.");
         assertThat(agentLogService.forVisit(visitId).get(0).getAgentName()).isEqualTo("Transcriber");
+
+        mockMvc.perform(get("/api/visits/previous-intakes").header("Authorization", patient.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].visitId").value(visitId))
+                .andExpect(jsonPath("$[0].hasRecording").value(true))
+                .andExpect(jsonPath("$[0].recordingCount").value(1));
+        LoggedIn otherPatient = TestAuth.newPatient(mockMvc, objectMapper);
+        String recordingUrl = "/api/visits/" + visitId + "/recordings/1";
+        mockMvc.perform(get(recordingUrl).header("Authorization", patient.bearer()))
+                .andExpect(status().isOk()).andExpect(content().contentType("audio/wav"))
+                .andExpect(content().bytes(wav));
+        mockMvc.perform(get(recordingUrl).header("Authorization", otherPatient.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(recordingUrl).header("Authorization", doctor.bearer()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/visits/" + visitId + "/recordings/2").header("Authorization", patient.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(multipart("/api/visits").param("doctorId", doctor.userId().toString())
+                        .param("previousVisitId", Long.toString(visitId)).header("Authorization", otherPatient.bearer()))
+                .andExpect(status().isNotFound());
+        long reusedId = json(mockMvc.perform(multipart("/api/visits").param("doctorId", doctor.userId().toString())
+                        .param("previousVisitId", Long.toString(visitId)).header("Authorization", patient.bearer()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("REVIEW"))).get("id").asLong();
+        assertThat(caseLog.getLatest(reusedId, CaseEntryType.TRANSCRIPT)).get()
+                .extracting(CaseEntry::getContent).isEqualTo("I have had fever for three days with chills.");
+        verify(whisper, times(1)).call(any(AudioTranscriptionPrompt.class));
+        submitVisit(patient, reusedId);
+        mockMvc.perform(get("/api/doctor/visits/" + reusedId).header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$.intakeSourceVisitId").value(visitId));
     }
 
     @Test
-    void unusableAgentAnswerMarksVisitFailed() throws Exception {
+    void multipleRecordingsResumeInOrderAndKeepTheSelectedHealthVersions() throws Exception {
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+        LoggedIn otherPatient = TestAuth.newPatient(mockMvc, objectMapper);
+        LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        String healthUrl = "/api/patient/profile/history";
+        long firstVersion = json(mockMvc.perform(post(healthUrl).header("Authorization", patient.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"label\":\"Earlier history\",\"profile\":{\"medicalHistory\":\"Earlier history details\"}}"))
+                .andExpect(status().isOk())).get("id").asLong();
+        long secondVersion = json(mockMvc.perform(post(healthUrl).header("Authorization", patient.bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"label\":\"Updated history\",\"profile\":{\"familyHistory\":\"Updated family details\"}}"))
+                .andExpect(status().isOk())).get("id").asLong();
+        mockMvc.perform(put("/api/patient/profile").header("Authorization", patient.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"knownConditions\":\"Unselected current profile\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(healthUrl).header("Authorization", otherPatient.bearer()))
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get(healthUrl).header("Authorization", doctor.bearer())).andExpect(status().isForbidden());
+        mockMvc.perform(multipart("/api/visits").header("Authorization", otherPatient.bearer())
+                        .param("doctorId", doctor.userId().toString()).param("description", "Example")
+                        .param("healthHistoryIds", Long.toString(firstVersion)))
+                .andExpect(status().isNotFound());
+
+        when(whisper.call(any(AudioTranscriptionPrompt.class)))
+                .thenReturn(new AudioTranscriptionResponse(new AudioTranscription("First recording transcript")))
+                .thenThrow(new IllegalStateException("Temporary transcription failure"))
+                .thenReturn(new AudioTranscriptionResponse(new AudioTranscription("Second recording transcript")));
+        byte[] wav = "RIFF0000WAVE".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        long reportId = extractedReport(patient.userId());
+        long visitId = json(mockMvc.perform(multipart("/api/visits")
+                        .file(new MockMultipartFile("audio", "first.wav", "audio/wav", wav))
+                        .file(new MockMultipartFile("audio", "second.wav", "audio/wav", wav))
+                        .header("Authorization", patient.bearer())
+                        .param("doctorId", doctor.userId().toString()).param("reportIds", Long.toString(reportId))
+                        .param("includeCurrentProfile", "false")
+                        .param("healthHistoryIds", Long.toString(firstVersion), Long.toString(secondVersion)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.canRetry").value(true))).get("id").asLong();
+        assertThat(caseLog.getEntries(visitId, CaseEntryType.RECORDING_TRANSCRIPT)).hasSize(1);
+
+        mockMvc.perform(post("/api/visits/" + visitId + "/retry").header("Authorization", patient.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("REVIEW"));
+        verify(whisper, times(3)).call(any(AudioTranscriptionPrompt.class));
+        mockMvc.perform(get("/api/visits/" + visitId + "/review").header("Authorization", patient.bearer()))
+                .andExpect(jsonPath("$.description").value("Recording 1:\nFirst recording transcript\n\nRecording 2:\nSecond recording transcript"))
+                .andExpect(jsonPath("$.recordingCount").value(2))
+                .andExpect(jsonPath("$.reports.length()").value(1))
+                .andExpect(jsonPath("$.sharedHealthHistory[0]").value("Earlier history"))
+                .andExpect(jsonPath("$.sharedHealthHistory[1]").value("Updated history"));
+        submitVisit(patient, visitId);
+        mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$.patient.knownConditions").doesNotExist())
+                .andExpect(jsonPath("$.patient.healthHistoryVersions[0].profile.medicalHistory").value("Earlier history details"));
+        assertThat(agentLogService.forVisit(visitId).stream().filter(log -> log.getAgentName().equals("SummaryAgent"))
+                .findFirst().orElseThrow().getInputText()).contains("Earlier history details", "Updated family details")
+                .doesNotContain("Unselected current profile");
+    }
+
+    @Test
+    void silentRecordingLetsPatientReturnToAudioInsteadOfOfferingAnEndlessRetry() throws Exception {
         LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
         LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        when(whisper.call(any(AudioTranscriptionPrompt.class)))
+                .thenReturn(new AudioTranscriptionResponse(new AudioTranscription(" ")));
+        byte[] wav = "RIFF0000WAVE".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        mockMvc.perform(multipart("/api/visits")
+                        .file(new MockMultipartFile("audio", "silent.wav", "audio/wav", wav))
+                        .header("Authorization", patient.bearer())
+                        .param("doctorId", doctor.userId().toString()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.canRetry").value(false));
+        mockMvc.perform(get("/api/visits/previous-intakes").header("Authorization", patient.bearer()))
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void draftsCanBeReopenedAndDiscardedOnlyByTheirPatient() throws Exception {
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+        LoggedIn otherPatient = TestAuth.newPatient(mockMvc, objectMapper);
+        LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        String clientDraftId = java.util.UUID.randomUUID().toString();
+        long id = json(mockMvc.perform(multipart("/api/visits").param("clientDraftId", clientDraftId)
+                        .param("doctorId", doctor.userId().toString()).param("description", "Draft visit")
+                        .header("Authorization", patient.bearer()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.submitted").value(false))).get("id").asLong();
+        mockMvc.perform(multipart("/api/visits").param("clientDraftId", clientDraftId)
+                        .param("doctorId", doctor.userId().toString()).param("description", "Draft visit")
+                        .header("Authorization", patient.bearer()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(id));
+        mockMvc.perform(get("/api/visits").header("Authorization", patient.bearer()))
+                .andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get("/api/visits/" + id + "/review").header("Authorization", patient.bearer()))
+                .andExpect(jsonPath("$.editable").value(true));
+        mockMvc.perform(delete("/api/visits/" + id).header("Authorization", otherPatient.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/visits/" + id).header("Authorization", patient.bearer()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/visits/" + id).header("Authorization", patient.bearer()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/visits").header("Authorization", patient.bearer()))
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/visits/previous-intakes").header("Authorization", patient.bearer()))
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(post("/api/visits/" + id + "/submit").contentType(MediaType.APPLICATION_JSON)
+                        .content("{}").header("Authorization", patient.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/doctor/visits").header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void submittedVisitAppearsInTheQueueForTheDayOfSubmissionAndCannotBeDiscarded() throws Exception {
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+        LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        long id = createTypedVisit(patient, doctor);
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        jdbc.update("update visits set created_at = ? where id = ?", yesterday.atTime(12, 0), id);
+
+        submitVisit(patient, id);
+        mockMvc.perform(get("/api/doctor/visits").param("date", LocalDate.now().toString())
+                        .header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$[0].visitId").value(id));
+        mockMvc.perform(get("/api/doctor/visits").param("date", yesterday.toString())
+                        .header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(delete("/api/visits/" + id).header("Authorization", patient.bearer()))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void failedIntakeSummaryCanBeRetriedByThePatientFromSavedInputs() throws Exception {
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+        LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        LoggedIn otherDoctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        long reportId = extractedReport(patient.userId());
+        String workingSummary = summaryReply;
         summaryReply = "Sorry, I cannot help with that.";
 
-        mockMvc.perform(multipart("/api/visits")
+        long visitId = json(mockMvc.perform(multipart("/api/visits")
                         .param("doctorId", doctor.userId().toString())
                         .param("description", "I have fever.")
+                        .param("reportIds", Long.toString(reportId))
                         .header("Authorization", patient.bearer()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("FAILED"))
-                .andExpect(jsonPath("$.failureReason").value(org.hamcrest.Matchers.containsString("SummaryAgent")));
+                .andExpect(jsonPath("$.canRetry").value(true))
+                .andExpect(jsonPath("$.failureReason").value(org.hamcrest.Matchers.containsString("SummaryAgent"))))
+                .get("id").asLong();
+        String doctorRetryPath = "/api/doctor/visits/" + visitId + "/retry";
+        mockMvc.perform(post(doctorRetryPath).header("Authorization", otherDoctor.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(doctorRetryPath).header("Authorization", doctor.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(doctorRetryPath).header("Authorization", patient.bearer()))
+                .andExpect(status().isForbidden());
+
+        summaryReply = workingSummary;
+        mockMvc.perform(post("/api/visits/" + visitId + "/retry").header("Authorization", patient.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REVIEW"))
+                .andExpect(jsonPath("$.canRetry").value(false));
+        assertThat(caseLog.getEntries(visitId, CaseEntryType.TRANSCRIPT)).hasSize(1);
+        assertThat(caseLog.getEntries(visitId, CaseEntryType.PATIENT_PROFILE)).hasSize(1);
+        assertThat(caseLog.getEntries(visitId, CaseEntryType.REPORT_EXTRACTION)).hasSize(1);
+        assertThat(caseLog.getEntries(visitId, CaseEntryType.INITIAL_SUMMARY)).hasSize(1);
+        assertThat(caseLog.getEntries(visitId, CaseEntryType.SUBMITTED)).isEmpty();
     }
 
     @Test
@@ -354,6 +585,50 @@ class VisitFlowTest {
                 .andExpect(status().isConflict());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"quota", "unavailable", "timeout", "unreadable"})
+    void retryContinuesSavedFollowUpWithQwenWhenDeepSeekFails(String failure) throws Exception {
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+        LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        followUpReplies.add(question("Do you get chills?"));
+        long visitId = createTypedVisit(patient, doctor);
+        when(followUpModel.call(any(Prompt.class))).thenAnswer(invocation -> switch (failure) {
+            case "quota" -> throw new ProviderBusyException("deepseek", 429, null, "Quota exceeded");
+            case "unavailable" -> throw new ProviderBusyException("deepseek", 503, null, "Unavailable");
+            case "timeout" -> throw new ResourceAccessException("Connection timed out", new HttpTimeoutException("read"));
+            case "unreadable" -> FakeLlm.reply("not JSON");
+            default -> throw new AssertionError(failure);
+        });
+        answer(patient, visitId, "Yes, at night")
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.canRetry").value(true));
+
+        when(followUpFallbackModel.call(any(Prompt.class))).thenAnswer(invocation -> {
+            Prompt prompt = invocation.getArgument(0);
+            assertThat(prompt.getUserMessage().getText()).contains("A1: Yes, at night");
+            return FakeLlm.reply(question("Which medicines have you taken?"));
+        });
+        mockMvc.perform(post("/api/visits/" + visitId + "/retry").header("Authorization", patient.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FOLLOW_UP"))
+                .andExpect(jsonPath("$.pendingQuestion").value("Which medicines have you taken?"))
+                .andExpect(jsonPath("$.questionsAsked").value(2));
+        assertThat(caseLog.getEntries(visitId, CaseEntryType.ANSWER)).hasSize(1);
+        // One successful intake turn plus one DeepSeek attempt for each failed turn, or two for JSON correction.
+        verify(followUpModel, times("unreadable".equals(failure) ? 5 : 3)).call(any(Prompt.class));
+        List<AgentLog> logs = agentLogService.forVisit(visitId).stream()
+                .filter(log -> log.getAgentName().equals("FollowUpAgent")).toList();
+        assertThat(logs.get(logs.size() - 2)).satisfies(log -> {
+            assertThat(log.getProvider()).isEqualTo("deepseek");
+            assertThat(log.isSuccess()).isFalse();
+        });
+        assertThat(logs.getLast()).satisfies(log -> {
+            assertThat(log.getProvider()).isEqualTo("groq");
+            assertThat(log.getModel()).isEqualTo("qwen/qwen3.8-27b");
+            assertThat(log.isSuccess()).isTrue();
+        });
+    }
+
     @Test
     void failureAfterSubmitIsContinuedWithTryAgain() throws Exception {
         LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
@@ -373,7 +648,7 @@ class VisitFlowTest {
         // Try again only re-runs the formatter: the complete summary is kept, nothing is asked again.
         formatterReply = """
                 {"formattedSummary": "## Chief complaint\\n- Fever for 5 days [Patient, corrected]", "reasoning": "ok"}""";
-        mockMvc.perform(post("/api/visits/" + visitId + "/retry").header("Authorization", patient.bearer()))
+        mockMvc.perform(post("/api/doctor/visits/" + visitId + "/retry").header("Authorization", doctor.bearer()))
                 .andExpect(jsonPath("$.status").value("READY"));
         assertThat(caseLog.getEntries(visitId, CaseEntryType.UPDATED_SUMMARY)).hasSize(1);
         assertThat(agentLogService.forVisit(visitId)).extracting(AgentLog::getAgentName)
@@ -475,7 +750,7 @@ class VisitFlowTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value("consultation"))
                 .andExpect(jsonPath("$[0].selected").value(true))
-                .andExpect(jsonPath("$[0].sections[0]").value("Symptoms"))
+                .andExpect(jsonPath("$[0].sections[0]").value("Main problem"))
                 .andExpect(jsonPath("$[0].sections[2]").value("Current medication"));
 
         mockMvc.perform(put("/api/doctor/template").contentType(MediaType.APPLICATION_JSON)
@@ -485,7 +760,7 @@ class VisitFlowTest {
                 .andExpect(jsonPath("$.title").value("Consultation summary"));
         mockMvc.perform(get("/api/doctor/template").header("Authorization", doctor.bearer()))
                 .andExpect(jsonPath("$.templateId").value("consultation"))
-                .andExpect(jsonPath("$.template").value(org.hamcrest.Matchers.startsWith("## Symptoms")));
+                .andExpect(jsonPath("$.template").value(org.hamcrest.Matchers.startsWith("## Main problem")));
 
         // Writing a template of your own is not possible (yet): only known ids are accepted.
         mockMvc.perform(put("/api/doctor/template").contentType(MediaType.APPLICATION_JSON)
@@ -518,6 +793,10 @@ class VisitFlowTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"place\":\"Mumbai\"}"))
                 .andExpect(status().isOk());
         long nextVisit = createTypedVisit(patient, doctor);
+        answer(patient, visitId, "Comes and goes").andExpect(jsonPath("$.status").value("REVIEW"));
+        answer(patient, nextVisit, "Today").andExpect(jsonPath("$.status").value("REVIEW"));
+        submitVisit(patient, visitId);
+        submitVisit(patient, nextVisit);
         mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
                 .andExpect(jsonPath("$.patient.place").value("Pune"))
                 .andExpect(jsonPath("$.patient.familyHistory").value("Patient-provided family history"));
@@ -526,6 +805,12 @@ class VisitFlowTest {
     }
 
     // ---- helpers ----
+
+    private void submitVisit(LoggedIn patient, long id) throws Exception {
+        mockMvc.perform(post("/api/visits/" + id + "/submit").contentType(MediaType.APPLICATION_JSON)
+                        .content("{}").header("Authorization", patient.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.submitted").value(true));
+    }
 
     private long createTypedVisit(LoggedIn patient, LoggedIn doctor) throws Exception {
         return json(mockMvc.perform(multipart("/api/visits")

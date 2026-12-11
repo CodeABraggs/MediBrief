@@ -23,13 +23,13 @@ public final class ReviewDtos {
      * @param editable    true while the visit waits for the review (status REVIEW)
      */
     public record ReviewDto(Long visitId, String doctorName, String description, List<ReviewAnswer> answers,
-                            List<ReportDto> reports, boolean editable) {
+                            List<ReportDto> reports, List<String> sharedHealthHistory, int recordingCount, boolean editable) {
     }
 
     public record AnswerChange(@NotNull Integer number, @Size(max = 2000) String answer) {
     }
 
     /** Submit, with any changes the patient made. Fields left out mean "unchanged". */
-    public record SubmitRequest(@Size(max = 5000) String description, @Valid List<AnswerChange> answers) {
+    public record SubmitRequest(String description, @Valid List<AnswerChange> answers) {
     }
 }

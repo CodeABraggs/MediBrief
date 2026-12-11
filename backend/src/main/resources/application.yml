@@ -1,6 +1,8 @@
 # Main configuration. Secrets and machine-specific values come from environment
 # variables (or a local backend/.env file, which is git-ignored). See .env.example.
 spring:
+  main:
+    banner-mode: off
   application:
     name: medibrief
   config:
@@ -9,9 +11,6 @@ spring:
     import:
       - optional:file:.env[.properties]
       - optional:file:backend/.env[.properties]
-  profiles:
-    default: dev
-
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/medibrief?createDatabaseIfNotExist=true&serverTimezone=UTC}
     username: ${DB_USERNAME:root}
@@ -48,24 +47,29 @@ app:
   visit:
     # How long a new visit waits for reports that are still being read in the background.
     report-wait-seconds: 90
+    follow-up-fallback-enabled: ${AI_FOLLOWUP_FALLBACK_ENABLED:true}
   reports:
     # PDFs are rendered page by page; only the first pages are sent to the vision model.
     max-pdf-pages: 5
+    vision-fallback-enabled: ${AI_VISION_FALLBACK_ENABLED:true}
 
 # AI providers and agents. Every agent reads its provider and model from here, so
 # switching a model is a config change only. Keys come from the environment
-# (backend/.env) and are never logged. Both providers use OpenAI-compatible APIs.
+# (backend/.env) and are never logged. The providers use OpenAI-compatible APIs.
 ai:
+  deepseek-workflow:
+    enabled: ${AI_DEEPSEEK_ENABLED:}
+    model: ${DEEPSEEK_MODEL:deepseek-flash}
   providers:
     groq:
       base-url: https://api.groq.com/openai          # Spring AI appends /v1/chat/completions
       api-key: ${GROQ_API_KEY:}
       # Free tier: ~8K tokens/min for gpt-oss-120b. Calls wait if they would go over this.
       tokens-per-minute: 7000
-    gemini:
-      base-url: https://generativelanguage.googleapis.com/v1beta/openai
+    deepseek:
+      base-url: https://api.deepseek.com
       completions-path: /chat/completions
-      api-key: ${GEMINI_API_KEY:}
+      api-key: ${DEEPSEEK_API_KEY:}
 
   agents:
     transcription:
@@ -73,20 +77,29 @@ ai:
       model: ${AI_TRANSCRIPTION_MODEL:whisper-large-v3-turbo}
       language: en
     report-extraction:
-      provider: gemini
-      model: ${AI_VISION_MODEL:gemini-3.8-flash}
+      provider: groq
+      model: ${AI_VISION_MODEL:qwen/qwen3.8-27b}
+      max-output-tokens: 2000
+    report-extraction-fallback:
+      provider: groq
+      model: ${AI_VISION_FALLBACK_MODEL:qwen/qwen3.8-27b}
       max-output-tokens: 2000
     summary:
       provider: groq
       model: ${AI_SUMMARY_MODEL:openai/gpt-oss-120b}
-      # The second pass writes the complete summary (with every Q&A), so allow a bit more.
+      # The second pass consolidates the corrected intake and follow-up facts.
       max-output-tokens: 1800
       reasoning-effort: low
     follow-up:
-      provider: gemini
-      model: ${AI_FOLLOWUP_MODEL:gemini-3.8-flash}
-      max-output-tokens: 400
+      provider: groq
+      model: ${AI_FOLLOWUP_MODEL:openai/gpt-oss-120b}
+      max-output-tokens: ${AI_FOLLOWUP_MAX_OUTPUT_TOKENS:2048}
+      reasoning-effort: low
       max-questions: ${MAX_FOLLOW_UP_QUESTIONS:6}
+    follow-up-fallback:
+      provider: groq
+      model: ${AI_FOLLOWUP_FALLBACK_MODEL:qwen/qwen3.8-27b}
+      max-output-tokens: 600
     formatter:
       provider: groq
       model: ${AI_FORMATTER_MODEL:openai/gpt-oss-120b}
@@ -98,5 +111,13 @@ ai:
     backoff-seconds: 2,4,8
 
 logging:
+  pattern:
+    # Full stack traces are available in the optional log file (LOGGING_FILE_NAME).
+    console: '%d{HH:mm:ss} %-5level %logger{0} | %msg%n%nopex'
   level:
+    root: WARN
     com.medibrief: INFO
+    org.springframework.boot: WARN
+    org.springframework.boot.web.embedded.tomcat.TomcatWebServer: INFO
+    web: WARN
+    sql: WARN

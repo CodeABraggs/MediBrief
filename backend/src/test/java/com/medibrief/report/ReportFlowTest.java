@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.medibrief.agentlog.AgentLog;
 import com.medibrief.agentlog.AgentLogService;
+import com.medibrief.ai.ProviderBusyException;
 import com.medibrief.seed.SyntheticReportImages;
 import com.medibrief.seed.SyntheticReportImages.LabRow;
 import com.medibrief.support.FakeLlm;
@@ -70,13 +73,14 @@ class ReportFlowTest {
     @Autowired ReportRepository reportRepository;
     @Autowired AgentLogService agentLogService;
 
-    /** Replaces the real OpenAI model. ChatClient still runs for real on top of it. */
-    /** Replaces Gemini's vision model. The real ChatClient and AgentCall run on top of it. */
+    /** Replaces the provider models. ChatClient and AgentCall still run for real. */
     @MockitoBean(name = "reportExtractionChatModel") ChatModel chatModel;
+    @MockitoBean(name = "reportExtractionFallbackChatModel") ChatModel fallbackModel;
 
     @BeforeEach
     void setUp() {
         when(chatModel.getDefaultOptions()).thenReturn(ChatOptions.builder().build());
+        when(fallbackModel.getDefaultOptions()).thenReturn(ChatOptions.builder().build());
     }
 
     @Test
@@ -106,6 +110,7 @@ class ReportFlowTest {
         assertThat(logs).hasSize(1);
         assertThat(logs.get(0).isSuccess()).isTrue();
         assertThat(logs.get(0).getAgentName()).isEqualTo("ReportExtractor");
+        verify(fallbackModel, never()).call(any(Prompt.class));
 
         // The patient can see the details and download the original.
         mockMvc.perform(get("/api/reports/" + reportId).header("Authorization", patient.bearer()))
@@ -122,7 +127,7 @@ class ReportFlowTest {
         when(chatModel.call(any(Prompt.class))).thenReturn(FakeLlm.reply(EXTRACTION_JSON));
         LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
 
-        long reportId = upload(patient, "report.pdf", twoPagePdf());
+        long reportId = upload(patient, "report.pdf", pdfWithPages(2));
         assertThat(awaitExtractionFinished(reportId).getExtractionStatus()).isEqualTo(ExtractionStatus.DONE);
 
         List<Media> media = capturedPrompt().getUserMessage().getMedia();
@@ -131,18 +136,45 @@ class ReportFlowTest {
     }
 
     @Test
-    void modelErrorMarksReportFailedAndIsLogged() throws Exception {
-        when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("OpenAI is down"));
+    void errorsFromBothModelsMarkReportFailedAndAreLogged() throws Exception {
+        when(chatModel.call(any(Prompt.class))).thenThrow(new RuntimeException("DeepSeek is down"));
+        when(fallbackModel.call(any(Prompt.class))).thenThrow(new RuntimeException("Groq is down"));
         LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
 
         long reportId = upload(patient, "cbc.png", labImage());
         Report report = awaitExtractionFinished(reportId);
 
         assertThat(report.getExtractionStatus()).isEqualTo(ExtractionStatus.FAILED);
-        assertThat(report.getExtractionError()).contains("OpenAI is down");
+        assertThat(report.getExtractionError()).contains("Groq is down");
         assertThat(report.getExtractedText()).isNull();
-        assertThat(agentLogService.forReport(reportId)).singleElement()
-                .satisfies(log -> assertThat(log.isSuccess()).isFalse());
+        assertThat(agentLogService.forReport(reportId)).hasSize(2)
+                .allSatisfy(log -> assertThat(log.isSuccess()).isFalse());
+    }
+
+    @Test
+    void deepSeekFailureUsesGroqAndCombinesAllPdfPageBatches() throws Exception {
+        when(chatModel.call(any(Prompt.class)))
+                .thenThrow(new ProviderBusyException("deepseek", 503, null, "Unavailable"));
+        when(fallbackModel.call(any(Prompt.class)))
+                .thenReturn(FakeLlm.reply(EXTRACTION_JSON))
+                .thenReturn(FakeLlm.reply("""
+                        {"reportType":"LAB_REPORT","findings":[{"test":"Glucose","value":"95","unit":"mg/dL"}],
+                         "confidence":"LOW"}
+                        """));
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+
+        long reportId = upload(patient, "report.pdf", pdfWithPages(5));
+        Report report = awaitExtractionFinished(reportId);
+
+        assertThat(report.getExtractionStatus()).isEqualTo(ExtractionStatus.DONE);
+        assertThat(report.getExtractedText()).contains("Haemoglobin: 10.2 g/dL", "Glucose: 95 mg/dL");
+        assertThat(report.getExtractionConfidence()).isEqualTo(Confidence.LOW);
+        ArgumentCaptor<Prompt> batches = ArgumentCaptor.forClass(Prompt.class);
+        verify(fallbackModel, times(2)).call(batches.capture());
+        assertThat(batches.getAllValues()).extracting(prompt -> prompt.getUserMessage().getMedia().size())
+                .containsExactly(3, 2);
+        assertThat(agentLogService.forReport(reportId)).extracting(AgentLog::getProvider)
+                .containsExactly("deepseek", "groq", "groq");
     }
 
     @Test
@@ -165,6 +197,30 @@ class ReportFlowTest {
 
         mockMvc.perform(multipart("/api/reports").file(fake).header("Authorization", patient.bearer()))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void prescriptionImagesAndPdfsKeepTheirIntakeCategory() throws Exception {
+        when(chatModel.call(any(Prompt.class))).thenReturn(FakeLlm.reply(EXTRACTION_JSON));
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+        String category = "PRESCRIPTION_OR_MEDICINE";
+        MockMultipartFile pdf = new MockMultipartFile("file", "document.pdf", "application/pdf",
+                pdfWithPages(1));
+        String pdfResponse = mockMvc.perform(multipart("/api/reports").file(pdf).header("Authorization", patient.bearer())
+                        .param("intakeCategory", category))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.intakeCategory").value(category))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(awaitExtractionFinished(objectMapper.readTree(pdfResponse).get("id").asLong()).getExtractionStatus())
+                .isEqualTo(ExtractionStatus.DONE);
+        MockMultipartFile image = new MockMultipartFile("file", "medicine.png", "image/png", labImage());
+        String response = mockMvc.perform(multipart("/api/reports").file(image).header("Authorization", patient.bearer())
+                        .param("intakeCategory", category))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.intakeCategory").value(category))
+                .andReturn().getResponse().getContentAsString();
+        long id = objectMapper.readTree(response).get("id").asLong();
+        awaitExtractionFinished(id);
+        mockMvc.perform(get("/api/reports/" + id).header("Authorization", patient.bearer()))
+                .andExpect(jsonPath("$.intakeCategory").value(category));
     }
 
     @Test
@@ -222,10 +278,11 @@ class ReportFlowTest {
                 List.of(new LabRow("Haemoglobin", "10.2", "g/dL", "12.0 - 15.0", "L")));
     }
 
-    private static byte[] twoPagePdf() throws Exception {
+    private static byte[] pdfWithPages(int pageCount) throws Exception {
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            doc.addPage(new PDPage());
-            doc.addPage(new PDPage());
+            for (int page = 0; page < pageCount; page++) {
+                doc.addPage(new PDPage());
+            }
             doc.save(out);
             return out.toByteArray();
         }

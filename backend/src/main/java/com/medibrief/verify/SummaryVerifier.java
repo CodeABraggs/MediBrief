@@ -39,13 +39,15 @@ public class SummaryVerifier {
     private static final Pattern THOUSANDS_COMMA = Pattern.compile("(\\d),(\\d{3})");
     /** "(ref: 12.0 - 15.0)" as written by ReportExtraction.toReadableText(). */
     private static final Pattern REFERENCE_RANGE = Pattern.compile("\\(ref:[^)]*\\)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern STORAGE_HEADER = Pattern.compile("^Report #\\d+ \\(file: [^\\r\\n]*\\)(?:\\R|$)");
 
     public List<String> verify(String finalSummary, List<String> rawReportTexts) {
         Set<String> reportNumbers = new HashSet<>();
         for (String text : rawReportTexts) {
             // Reference ranges are not results: "Hb 12 g/dL" must not pass just
             // because the range "12.0 - 15.0" contains 12.
-            String withoutRanges = REFERENCE_RANGE.matcher(text).replaceAll("");
+            String reportBody = STORAGE_HEADER.matcher(text).replaceFirst("");
+            String withoutRanges = REFERENCE_RANGE.matcher(reportBody).replaceAll("");
             Matcher m = ANY_NUMBER.matcher(removeThousandsCommas(withoutRanges));
             while (m.find()) {
                 reportNumbers.add(normalise(m.group()));

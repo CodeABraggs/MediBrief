@@ -15,6 +15,7 @@ export type CaseEntryType =
   | 'CLARIFICATION_PLAN'
   | 'CLARIFICATION_QUESTION'
   | 'TRANSCRIPT'
+  | 'RECORDING_TRANSCRIPT'
   | 'REPORT_EXTRACTION'
   | 'INITIAL_SUMMARY'
   | 'QUESTION'
@@ -44,18 +45,23 @@ export interface QueueItem {
   hasWarnings: boolean;
   createdAt: string;
   updatedAt: string;
+  submittedAt: string;
 }
 
-export interface PatientInfo {
-  id: number;
-  fullName: string | null;
-  age: number | null;
-  gender: string | null;
+export interface HealthProfile {
   knownConditions: string | null;
   place: string | null;
   medicalHistory: string | null;
   familyHistory: string | null;
   otherHealthInfo: string | null;
+}
+
+export interface PatientInfo extends HealthProfile {
+  id: number;
+  fullName: string | null;
+  age: number | null;
+  gender: string | null;
+  healthHistoryVersions: { id: number; label: string; createdAt: string; profile: HealthProfile }[];
 }
 
 export interface CaseEntry {
@@ -71,6 +77,7 @@ export interface ReportDetail {
   contentType: string;
   uploadedAt: string;
   reportType: string | null;
+  intakeCategory?: 'REPORT' | 'PRESCRIPTION_OR_MEDICINE';
   reportDate: string | null;
   extractionStatus: 'PENDING' | 'DONE' | 'FAILED';
   extractionConfidence: 'HIGH' | 'MEDIUM' | 'LOW' | null;
@@ -86,15 +93,31 @@ export interface VisitDetail {
   questionsAsked: number;
   maxQuestions: number;
   failureReason: string | null;
+  canRetry: boolean;
   createdAt: string;
   updatedAt: string;
+  submittedAt: string;
   patient: PatientInfo;
   finalSummary: string | null;
   summaryTemplateId: string | null;
   warnings: string[];
   transcript: string | null;
+  intakeSourceVisitId: number | null;
+  summary: VisitSummary | null;
+  consultation: Consultation | null;
   caseLog: CaseEntry[];
   reports: ReportDetail[];
+}
+
+export interface VisitSummary {
+  sections: { title: string; body: string }[];
+  warnings: string[];
+}
+
+export interface Consultation {
+  insights: string | null;
+  medicines: string | null;
+  savedAt: string;
 }
 
 export interface AgentLog {

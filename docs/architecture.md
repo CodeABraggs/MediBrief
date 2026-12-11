@@ -6,8 +6,8 @@ agents, and a **doctor website**. Only the backend talks to the AI provider and 
 ```mermaid
 flowchart LR
     subgraph Phone["Patient app (Kotlin, Jetpack Compose)"]
-        A1[Record voice / type]
-        A2[Photo or PDF of reports]
+        A1[Choose doctor and add audio or a description]
+        A2[Attach reports and medicine images and select health history]
         A3[Answer intake clarifications and follow-up questions]
         A4[Check, edit, submit]
     end
@@ -31,7 +31,7 @@ flowchart LR
         W3[Visit history and follow-up settings]
     end
 
-    LLM{{"AI providers<br/>Groq: Whisper, Summary, Formatter<br/>Gemini: vision, Follow-up"}}
+    LLM{{"AI providers<br/>Groq Whisper for audio<br/>DeepSeek Flash for chat and vision when configured"}}
     DB[(MySQL 8)]
 
     A1 & A2 & A3 & A4 -->|HTTPS + JWT| API
@@ -56,8 +56,9 @@ Conventional Spring Boot layering: **controller → service → repository**, on
 | Package | Responsibility |
 |---|---|
 | `auth`, `security` | Register / login, JWT creation and checking, role rules (`PATIENT`, `DOCTOR`). |
-| `report`, `report.extraction`, `storage` | Upload, file-type check by magic bytes, local storage, background extraction with Gemini vision. |
+| `report`, `report.extraction`, `storage` | Upload, file-type check by magic bytes, local storage, background extraction with the configured vision provider. |
 | `visit` | Patient visit API (incl. review + submit), `VisitService` (ownership + input checks), `VisitOrchestrator` (the workflow). |
+| `user` | Patient profiles and independently saved health history versions. The visit snapshots the entries the patient chooses to share. |
 | `agents` | The three agents (Summary with two passes, Follow-up, Formatter): each builds its input and declares its output record. |
 | `ai` | `AgentCall` (JSON call + one correction retry + agent log), `RateLimitRetry` (429/5xx with retry-after or 2/4/8 s backoff), `TokenGuard` (Groq tokens/minute), `ProviderErrorHandler`, `PromptLoader`. |
 | `config` | `AiProperties` (the `ai:` section of application.yml) and `AiProvidersConfig` (one client per agent, key check at startup). |
@@ -74,11 +75,14 @@ Conventional Spring Boot layering: **controller → service → repository**, on
 ```mermaid
 erDiagram
     USERS ||--o| PATIENT_PROFILES : has
+    USERS ||--o{ PATIENT_HEALTH_VERSIONS : saves
     USERS ||--o| DOCTOR_PROFILES : has
     USERS ||--o{ DOCTOR_QUESTIONS : "own follow-up questions"
     USERS ||--o{ REPORTS : uploads
     USERS ||--o{ VISITS : "patient / doctor"
     VISITS }o--o{ REPORTS : "visit_reports"
+    VISITS ||--o{ VISIT_RECORDINGS : "ordered recordings"
+    VISITS ||--o{ CONSULTATION_NOTES : "doctor-entered notes"
     VISITS ||--o{ CASE_ENTRIES : "append-only log"
     VISITS ||--o{ AGENT_LOGS : "AI trace"
     REPORTS ||--o{ AGENT_LOGS : "extraction trace"
@@ -92,7 +96,7 @@ erDiagram
     }
     CASE_ENTRIES {
         int sequence_no
-        string type "TRANSCRIPT, REPORT_EXTRACTION, INITIAL_SUMMARY, QUESTION, ANSWER, DESCRIPTION_EDIT, ANSWER_EDIT, SUBMITTED, UPDATED_SUMMARY, FINAL_SUMMARY"
+        string type "RECORDING_TRANSCRIPT, TRANSCRIPT, PATIENT_PROFILE, REPORT_EXTRACTION, INITIAL_SUMMARY, QUESTION, ANSWER, DESCRIPTION_EDIT, ANSWER_EDIT, SUBMITTED, UPDATED_SUMMARY, FINAL_SUMMARY"
         text content
     }
     AGENT_LOGS {
@@ -116,6 +120,8 @@ erDiagram
    repository has no update/delete methods.
 2. **No agent framework.** `VisitOrchestrator` is a plain Spring service. State lives in the database, so the
    follow-up loop continues naturally across separate HTTP requests while the patient takes time to answer.
+   A visit with multiple recordings checkpoints each completed transcript in upload order. A retry after a
+   transient transcription failure resumes with the first unfinished recording.
 3. **Typed agent outputs.** Every agent returns a Java `record` filled from the model's JSON (structured
    output). The code never parses free text.
 4. **Everything the AI does is logged.** One `agent_logs` row per AI step: input, output, reasoning, provider,
@@ -123,7 +129,7 @@ erDiagram
 5. **Code, not the AI, enforces the rules that matter:** the maximum number of questions, that only the
    patient's Submit starts the final summary, who can see what,
    accepted file types, and the number check (`SummaryVerifier`).
-6. **Two providers, one client type.** Groq and Gemini both speak the OpenAI API, so every agent uses Spring
+6. **One client type.** DeepSeek and Groq expose OpenAI-compatible APIs, so every agent uses Spring
    AI's OpenAI client with its own base URL, key and model from `application.yml`. Moving an agent to another
    model or provider is a config change; keys come only from the environment and are never logged.
 7. **Resilient to rate limits and quirky answers.** `RateLimitRetry` handles 429/5xx (retry-after header, else

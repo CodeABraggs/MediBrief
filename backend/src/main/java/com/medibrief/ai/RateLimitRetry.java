@@ -6,6 +6,7 @@ import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -63,8 +64,9 @@ public class RateLimitRetry {
                     throw new AiUnavailableException("The AI service (" + busy.getProvider()
                             + ") is busy or its usage limit has been reached. Please try again in a few minutes.", e);
                 }
-                log.warn("{}: {} (HTTP {}). Retrying in {} s ({} of {}).", what, busy.getProvider(),
-                        busy.getStatus(), wait.toMillis() / 1000.0, attempt + 1, backoffSeconds.size());
+                log.atLevel(attempt == 0 ? Level.WARN : Level.DEBUG)
+                        .log("{} | {} HTTP {} | retry {} of {} in {} s", what, busy.getProvider(),
+                                busy.getStatus(), attempt + 1, backoffSeconds.size(), wait.toMillis() / 1000.0);
                 sleep(wait);
             }
         }

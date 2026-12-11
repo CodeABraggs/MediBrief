@@ -3,6 +3,7 @@ package com.medibrief.ai;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -80,6 +81,12 @@ public class AgentCall {
     }
 
     public <T> T run(Request req, Class<T> outputType, Function<T, String> reasoningOf) {
+        return run(req, outputType, reasoningOf, true);
+    }
+
+    /** A step with a fallback can switch providers instead of waiting for HTTP backoff. */
+    public <T> T run(Request req, Class<T> outputType, Function<T, String> reasoningOf,
+                     boolean retryProviderFailures) {
         long start = System.currentTimeMillis();
         String logInput = "[prompt: prompts/" + req.promptFile() + "]\n" + req.userText()
                 + (req.media().isEmpty() ? "" : "\n[" + req.media().size() + " image(s) attached]");
@@ -90,14 +97,19 @@ public class AgentCall {
 
         List<Reply> replies = new ArrayList<>();
         try {
-            Reply first = send(req, messages);
+            Reply first = send(req, messages, retryProviderFailures);
             replies.add(first);
             T value = tryParse(first.text(), outputType);
             if (value == null) {
-                // One correction attempt: show the model its own answer and ask for JSON only.
-                messages.add(new AssistantMessage(first.text() == null ? "" : first.text()));
-                messages.add(new UserMessage(JSON_CORRECTION));
-                Reply second = send(req, messages);
+                // A blank JSON-mode reply has nothing to feed back. Resend the original media and input.
+                if (first.text() == null || first.text().isBlank()) {
+                    messages.set(1, UserMessage.builder().text(req.userText() + "\n\n" + JSON_CORRECTION)
+                            .media(req.media()).build());
+                } else {
+                    messages.add(new AssistantMessage(first.text()));
+                    messages.add(new UserMessage(JSON_CORRECTION));
+                }
+                Reply second = send(req, messages, retryProviderFailures);
                 replies.add(second);
                 value = tryParse(second.text(), outputType);
             }
@@ -121,7 +133,7 @@ public class AgentCall {
         }
     }
 
-    private Reply send(Request req, List<Message> messages) {
+    private Reply send(Request req, List<Message> messages, boolean retryProviderFailures) {
         String provider = req.settings().provider();
         // Rough estimate: about 4 characters per token, plus the longest answer we allow.
         int promptChars = messages.stream().mapToInt(m -> m.getText() == null ? 0 : m.getText().length()).sum();
@@ -129,8 +141,8 @@ public class AgentCall {
                 + (req.settings().maxOutputTokens() == null ? 500 : req.settings().maxOutputTokens());
         TokenGuard.Reservation reservation = tokenGuard.reserve(provider, estimate);
 
-        ChatResponse response = retry.call(req.agentName(),
-                () -> req.client().prompt().messages(messages).call().chatResponse());
+        Supplier<ChatResponse> call = () -> req.client().prompt().messages(messages).call().chatResponse();
+        ChatResponse response = retryProviderFailures ? retry.call(req.agentName(), call) : call.get();
 
         Usage usage = response == null || response.getMetadata() == null ? null : response.getMetadata().getUsage();
         Integer prompt = usage == null ? null : positiveOrNull(usage.getPromptTokens());

@@ -10,7 +10,7 @@ import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.web.client.ResponseErrorHandler;
 
 /**
- * Turns an error response from Groq or Gemini into one of our own exceptions:
+ * Turns an AI provider error response into one of our own exceptions:
  * <ul>
  *   <li>429 (rate limit) and 5xx (busy / overloaded) become {@link ProviderBusyException},
  *       including the {@code retry-after} header if the provider sent one;</li>
@@ -46,7 +46,7 @@ public class ProviderErrorHandler implements ResponseErrorHandler {
         throw new ProviderException(provider, status, body);
     }
 
-    /** The header is a number of seconds (both Groq and Gemini send it that way). */
+    /** Parse a retry-after header expressed in seconds. */
     static Duration parseRetryAfter(String header) {
         if (header == null || header.isBlank()) {
             return null;

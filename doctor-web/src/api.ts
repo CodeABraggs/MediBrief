@@ -1,6 +1,7 @@
 import type {
   AgentLog,
   AuthResponse,
+  Consultation,
   DoctorQuestion,
   QuestionCategory,
   QueueItem,
@@ -73,6 +74,11 @@ export const api = {
   },
 
   visit: (id: number) => json<VisitDetail>(`/api/doctor/visits/${id}`),
+  retryVisit: (id: number) => json<VisitDetail>(`/api/doctor/visits/${id}/retry`, { method: 'POST' }),
+  saveConsultation: (id: number, insights: string, medicines: string) =>
+    json<Consultation>(`/api/doctor/visits/${id}/consultation`, {
+      method: 'PUT', body: JSON.stringify({ insights, medicines }),
+    }),
 
   agentLogs: (id: number) => json<AgentLog[]>(`/api/doctor/visits/${id}/agent-logs`),
 

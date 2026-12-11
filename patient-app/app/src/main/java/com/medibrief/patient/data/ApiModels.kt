@@ -29,18 +29,26 @@ data class Doctor(
 )
 
 @Serializable
+enum class IntakeCategory { REPORT, PRESCRIPTION_OR_MEDICINE }
+
+@Serializable
 data class Report(
     val id: Long,
     val originalFilename: String,
     val contentType: String,
     val uploadedAt: String,
     val reportType: String? = null,
+    val intakeCategory: IntakeCategory? = null,
     val reportDate: String? = null,
     val extractionStatus: String,
     val extractionConfidence: String? = null,
 ) {
     val isPdf get() = contentType == "application/pdf"
     val isPending get() = extractionStatus == "PENDING"
+    val visitCategory get() = intakeCategory ?: when (reportType) {
+        "PRESCRIPTION", "MEDICINE" -> IntakeCategory.PRESCRIPTION_OR_MEDICINE
+        else -> IntakeCategory.REPORT
+    }
 }
 
 @Serializable
@@ -58,6 +66,7 @@ data class Visit(
     val canRetry: Boolean = false,
     /** The patient already pressed Submit on the review page. */
     val submitted: Boolean = false,
+    val clientDraftId: String? = null,
     val createdAt: String,
     val updatedAt: String,
 ) {
@@ -67,6 +76,18 @@ data class Visit(
     /** All questions are answered: the patient checks everything and submits. */
     val isWaitingForReview get() = status == "REVIEW"
 }
+
+@Serializable
+data class PreviousIntake(val visitId: Long, val createdAt: String, val description: String, val hasRecording: Boolean,
+                          val recordingCount: Int? = null) {
+    val availableRecordings get() = recordingCount ?: if (hasRecording) 1 else 0
+}
+
+@Serializable
+data class VisitSummary(val sections: List<SummarySection>, val warnings: List<String>)
+
+@Serializable
+data class SummarySection(val title: String, val body: String)
 
 /** One follow-up question with the patient's answer. number starts at 1. */
 @Serializable
@@ -80,6 +101,8 @@ data class Review(
     val description: String,
     val answers: List<ReviewAnswer>,
     val reports: List<Report>,
+    val sharedHealthHistory: List<String> = emptyList(),
+    val recordingCount: Int = 0,
     val editable: Boolean,
 )
 

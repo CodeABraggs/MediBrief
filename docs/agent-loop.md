@@ -1,6 +1,6 @@
 # The follow-up agent loop
 
-The initial summary can include up to three intake clarification questions about missing visit details. The app asks these before the follow-up loop begins. The patient can save background details once in **My health profile**, and each new visit captures a snapshot of those details.
+The patient chooses a doctor, adds audio or a description, attaches reports and prescription or medicine images, then chooses which health history versions to share. The Summary Agent reads the ordered transcript, extracted documents and selected history snapshot. Its initial summary can include up to three intake clarification questions, which appear before the follow-up loop.
 
 The Follow-up Agent works in an **observe → decide → act → observe** loop, playing the doctor taking a
 history. Unlike a chatbot, the loop is not one long conversation held in memory: each turn is a fresh LLM
@@ -18,7 +18,7 @@ flowchart TD
     ACT --> WAIT[/"Patient answers in the app<br/>(text or voice → transcript)"/]
     WAIT --> APPEND["append ANSWER to case log"]
     APPEND --> CHECK
-    REVIEW[/"REVIEW: patient checks everything,<br/>may correct it, presses Submit"/] --> PASS2["Summary Agent pass 2<br/>initial summary + all Q&A + corrections<br/>→ complete summary"]
+    REVIEW[/"REVIEW: patient checks everything,<br/>may correct it, presses Submit"/] --> PASS2["Summary Agent pass 2<br/>current description, answers and corrections<br/>→ complete summary"]
     PASS2 --> FORMAT[Formatter Agent<br/>+ SummaryVerifier]
     FORMAT --> READY([Status READY:<br/>doctor can read it])
 
@@ -46,6 +46,8 @@ flowchart TD
   the attached documents.
 - `POST /api/visits/{id}/submit` sends only what the patient changed. Each change is **appended** as a
   `DESCRIPTION_EDIT` or `ANSWER_EDIT` ("Q2: …") entry, then `SUBMITTED`. Nothing earlier is edited.
+- The review corrections and submission timestamp commit together. That timestamp makes the visit visible to
+  the assigned doctor. The patient can discard an unsubmitted visit from the dashboard.
 - Then the Summary Agent's second pass writes the complete summary (`UPDATED_SUMMARY`), and the Formatter
   Agent fills the shared consultation layout (`FINAL_SUMMARY`).
 

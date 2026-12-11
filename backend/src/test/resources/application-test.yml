@@ -13,27 +13,25 @@ app:
     root: ./target/test-storage
   visit:
     report-wait-seconds: 5
+    follow-up-fallback-enabled: true
 
 # Tests never call a real AI service: the agents' chat models are replaced by mocks.
 # Dummy keys pin the settings so tests do not depend on the developer's backend/.env.
 ai:
+  deepseek-workflow:
+    enabled: true
   providers:
     groq:
       api-key: test-groq-key
       tokens-per-minute: 1000000
-    gemini:
-      api-key: test-gemini-key
+    deepseek:
+      api-key: test-deepseek-key
   agents:
     transcription:
       model: test-whisper
-    report-extraction:
-      model: test-vision
-    summary:
-      model: test-summary
     follow-up:
-      model: test-follow-up
       max-questions: 3
-    formatter:
-      model: test-formatter
+    follow-up-fallback:
+      model: qwen/qwen3.8-27b
   retry:
     backoff-seconds: 0,0,0

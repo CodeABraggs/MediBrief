@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -40,12 +41,17 @@ fun ScreenScaffold(
     title: String,
     onBack: (() -> Unit)? = null,
     scrollable: Boolean = true,
+    actions: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
+        modifier = Modifier.imePadding(),
+        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
                 title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+                actions = { actions() },
                 navigationIcon = {
                     if (onBack != null) TextButton(onClick = onBack) { Text("‹ Back") }
                 },
@@ -126,10 +132,9 @@ fun SecondaryText(text: String) {
 @Composable
 fun dangerButtonColors() = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
 
-/** The five steps of a visit, shown at the top of each step's screen. */
-val VisitSteps = listOf("Doctor", "Describe", "Documents", "Questions", "Check & submit")
+private val VisitSteps = listOf("Doctor", "Audio", "Reports", "Prescriptions and medicines", "Health history", "Follow-up", "Review")
 
-/** "Step 3 of 5 · Documents" with a progress bar. step starts at 1. */
+/** Step starts at 1. */
 @Composable
 fun StepIndicator(step: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {

@@ -9,4 +9,13 @@ data class HealthProfile(
     val medicalHistory: String? = null,
     val familyHistory: String? = null,
     val otherHealthInfo: String? = null,
-)
+) {
+    fun hasDetails() = listOf(place, knownConditions, medicalHistory, familyHistory, otherHealthInfo)
+        .any { !it.isNullOrBlank() }
+}
+
+@Serializable
+data class HealthHistoryVersion(val id: Long, val label: String, val createdAt: String, val profile: HealthProfile)
+
+@Serializable
+data class NewHealthHistoryVersion(val label: String, val profile: HealthProfile)

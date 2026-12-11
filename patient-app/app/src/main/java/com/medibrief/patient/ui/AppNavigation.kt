@@ -22,6 +22,7 @@ import com.medibrief.patient.ui.visit.FollowUpScreen
 import com.medibrief.patient.ui.visit.NewVisitScreen
 import com.medibrief.patient.ui.visit.ReviewScreen
 import com.medibrief.patient.ui.visit.VisitsScreen
+import com.medibrief.patient.ui.visit.VisitSummaryScreen
 
 /**
  * Shows the login screen when nobody is logged in; otherwise the app's screens:
@@ -42,7 +43,9 @@ fun AppNavigation(repository: Repository) {
         composable("home") {
             HomeScreen(
                 name = current.fullName,
+                repository = repository,
                 onNewVisit = { nav.navigate("newVisit") },
+                onContinueDraft = { visit -> nav.navigate(routeFor(visit)) },
                 onReports = { nav.navigate("reports") },
                 onVisits = { nav.navigate("visits") },
                 onHealthProfile = { nav.navigate("healthProfile") },
@@ -74,7 +77,11 @@ fun AppNavigation(repository: Repository) {
                 onHome = { nav.popBackStack("home", false) })
         }
         composable("visits") {
-            VisitsScreen(repository, onBack = nav::popBackStack, onContinue = { visit -> nav.navigate(routeFor(visit)) })
+            VisitsScreen(repository, onBack = nav::popBackStack, onContinue = { visit -> nav.navigate(routeFor(visit)) },
+                onSummary = { nav.navigate("visitSummary/$it") })
+        }
+        composable("visitSummary/{id}", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            VisitSummaryScreen(repository, entry.arguments!!.getLong("id"), onBack = nav::popBackStack)
         }
     }
 }

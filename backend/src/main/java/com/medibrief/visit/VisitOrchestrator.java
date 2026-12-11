@@ -1,5 +1,8 @@
 package com.medibrief.visit;
 
+import java.time.Instant;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +14,10 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.medibrief.agents.FollowUpAgent;
 import com.medibrief.agents.FormatterAgent;
@@ -19,6 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.medibrief.agents.PatientContext;
 import com.medibrief.agents.QaPair;
 import com.medibrief.agents.SummaryAgent;
+import com.medibrief.ai.AiFailure;
 import com.medibrief.caselog.CaseEntry;
 import com.medibrief.caselog.CaseEntryType;
 import com.medibrief.caselog.CaseLogService;
@@ -29,9 +36,12 @@ import com.medibrief.report.ExtractionStatus;
 import com.medibrief.report.Report;
 import com.medibrief.report.ReportRepository;
 import com.medibrief.storage.FileTypeDetector.FileType;
+import com.medibrief.storage.FileTypeDetector;
+import com.medibrief.storage.StorageService;
 import com.medibrief.transcription.TranscriptionService;
 import com.medibrief.doctor.TemplateCatalog;
 import com.medibrief.user.PatientProfile;
+import com.medibrief.user.PatientHealthHistory.Version;
 import com.medibrief.user.PatientProfileRepository;
 import com.medibrief.user.UserRepository;
 import com.medibrief.verify.SummaryVerifier;
@@ -74,19 +84,21 @@ public class VisitOrchestrator {
     private final ObjectMapper mapper;
     private final DoctorQuestionService doctorQuestions;
     private final TranscriptionService transcriptionService;
+    private final StorageService storage;
     private final SummaryAgent summaryAgent;
     private final FollowUpAgent followUpAgent;
     private final FormatterAgent formatterAgent;
     private final SummaryVerifier verifier;
+    private final TransactionTemplate transaction;
     private final int reportWaitSeconds;
 
     public VisitOrchestrator(VisitRepository visitRepository, CaseLogService caseLog,
                              ReportRepository reportRepository, UserRepository userRepository,
                              PatientProfileRepository patientProfileRepository,
                              TemplateCatalog templateCatalog, ObjectMapper mapper,
-                             DoctorQuestionService doctorQuestions, TranscriptionService transcriptionService,
+                             DoctorQuestionService doctorQuestions, TranscriptionService transcriptionService, StorageService storage,
                              SummaryAgent summaryAgent, FollowUpAgent followUpAgent, FormatterAgent formatterAgent,
-                             SummaryVerifier verifier,
+                             SummaryVerifier verifier, PlatformTransactionManager transactionManager,
                              @Value("${app.visit.report-wait-seconds}") int reportWaitSeconds) {
         this.visitRepository = visitRepository;
         this.caseLog = caseLog;
@@ -97,10 +109,12 @@ public class VisitOrchestrator {
         this.mapper = mapper;
         this.doctorQuestions = doctorQuestions;
         this.transcriptionService = transcriptionService;
+        this.storage = storage;
         this.summaryAgent = summaryAgent;
         this.followUpAgent = followUpAgent;
         this.formatterAgent = formatterAgent;
         this.verifier = verifier;
+        this.transaction = new TransactionTemplate(transactionManager);
         this.reportWaitSeconds = reportWaitSeconds;
     }
 
@@ -110,39 +124,77 @@ public class VisitOrchestrator {
      * FAILED with a reason the patient can see; it is not thrown.
      */
     public void startIntake(Long visitId, byte[] audio, FileType audioType, String typedTranscript) {
+        startIntake(visitId, visit -> audio != null
+                ? transcriptionService.transcribe(visitId, audio, audioType) : typedTranscript.strip());
+    }
+
+    public void startSavedIntake(Long visitId, String description) {
+        startIntake(visitId, visit -> description.isBlank() ? transcribeSavedRecordings(visit) : description.strip());
+    }
+
+    private void startIntake(Long visitId, java.util.function.Function<Visit, String> prepareTranscript) {
         Visit visit = load(visitId);
         try {
             // 1. Voice -> transcript
             visit = setStatus(visit, VisitStatus.TRANSCRIBING);
-            String transcript = audio != null
-                    ? transcriptionService.transcribe(visitId, audio, audioType)
-                    : typedTranscript.strip();
+            String transcript = prepareTranscript.apply(visit);
             caseLog.append(visitId, CaseEntryType.TRANSCRIPT, transcript);
 
-            // 2. Documents + Summary Agent (pass 1)
             visit = setStatus(visit, VisitStatus.SUMMARISING);
-            for (Report report : waitForExtractions(visit.getReportIds())) {
-                // A snapshot of each document goes into the case log, so the case is
-                // complete on its own even if the patient's history changes later.
-                caseLog.append(visitId, CaseEntryType.REPORT_EXTRACTION, describeReport(report));
-            }
-
-            PatientContext patient = patientContext(visit.getPatientId());
-            caseLog.append(visitId, CaseEntryType.PATIENT_PROFILE, mapper.valueToTree(patient).toString());
-            SummaryAgent.SummaryResult summary = summaryAgent.run(visitId, patient, transcript, reportTexts(visitId));
-            caseLog.append(visitId, CaseEntryType.INITIAL_SUMMARY, summary.summary());
-            saveClarificationPlan(visitId, summary.clarificationQuestions());
-            visit.setComplaintCategory(QuestionCategory.findOrGeneral(summary.complaintCategory()).id());
-
-            // 3. First turn of the follow-up loop
-            visit = setStatus(visit, VisitStatus.FOLLOW_UP);
-            askNextQuestionOrReview(visit);
-        } catch (ApiException e) {
-            fail(visit, e.getMessage());
+            summariseIntake(visit, transcript);
         } catch (RuntimeException e) {
-            log.error("Visit {} failed during intake", visitId, e);
-            fail(visit, e.getMessage());
+            fail(visitId, e);
         }
+    }
+
+    private String transcribeSavedRecordings(Visit visit) {
+        List<String> paths = visit.getIntakeRecordingPaths();
+        List<String> transcripts = new ArrayList<>(caseLog.getEntries(visit.getId(), CaseEntryType.RECORDING_TRANSCRIPT)
+                .stream().map(CaseEntry::getContent).toList());
+        for (int index = transcripts.size(); index < paths.size(); index++) {
+            try (var input = storage.load(paths.get(index)).getInputStream()) {
+                byte[] bytes = input.readAllBytes();
+                FileType type = FileTypeDetector.detectAudio(bytes);
+                if (type == null) throw ApiException.badRequest("A saved recording could not be read");
+                String transcript;
+                try {
+                    transcript = transcriptionService.transcribe(visit.getId(), bytes, type);
+                } catch (ApiException e) {
+                    if (paths.size() == 1) throw e;
+                    throw new ApiException(e.getStatus(), "Recording " + (index + 1) + ": " + e.getMessage());
+                }
+                if (paths.size() > 1) caseLog.append(visit.getId(), CaseEntryType.RECORDING_TRANSCRIPT, transcript);
+                transcripts.add(transcript);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not read a saved recording", e);
+            }
+        }
+        if (transcripts.size() == 1) return transcripts.getFirst();
+        List<String> sections = new ArrayList<>();
+        for (int index = 0; index < transcripts.size(); index++) {
+            sections.add("Recording " + (index + 1) + ":\n" + transcripts.get(index));
+        }
+        return String.join("\n\n", sections);
+    }
+
+    private void summariseIntake(Visit visit, String transcript) {
+        Long visitId = visit.getId();
+        List<String> savedReports = reportTexts(visitId);
+        List<Long> missingReports = visit.getReportIds().stream()
+                .filter(id -> savedReports.stream().noneMatch(text -> text.startsWith("Report #" + id + " (")))
+                .toList();
+        for (Report report : waitForExtractions(missingReports)) {
+            caseLog.append(visitId, CaseEntryType.REPORT_EXTRACTION, describeReport(report));
+        }
+        PatientContext patient = patientContextForVisit(visit);
+        if (caseLog.getLatest(visitId, CaseEntryType.PATIENT_PROFILE).isEmpty()) {
+            caseLog.append(visitId, CaseEntryType.PATIENT_PROFILE, mapper.valueToTree(patient).toString());
+        }
+        SummaryAgent.SummaryResult summary = summaryAgent.run(visitId, patient, transcript, reportTexts(visitId));
+        caseLog.append(visitId, CaseEntryType.INITIAL_SUMMARY, summary.summary());
+        saveClarificationPlan(visitId, summary.clarificationQuestions());
+        visit.setComplaintCategory(QuestionCategory.findOrGeneral(summary.complaintCategory()).id());
+        askNextQuestionOrReview(setStatus(visit, VisitStatus.FOLLOW_UP));
     }
 
     /** The patient answered the pending question: append it and take the next loop turn. */
@@ -152,8 +204,7 @@ public class VisitOrchestrator {
         try {
             askNextQuestionOrReview(visit);
         } catch (RuntimeException e) {
-            log.error("Visit {} failed after an answer", visitId, e);
-            fail(visit, e.getMessage());
+            fail(visitId, e);
         }
     }
 
@@ -166,8 +217,16 @@ public class VisitOrchestrator {
      * @param editedAnswers     question number (1-based) -> the answer as the patient left it
      */
     public void submitReview(Long visitId, String editedDescription, Map<Integer, String> editedAnswers) {
-        Visit visit = load(visitId);
-        if (visit.getStatus() != VisitStatus.REVIEW) {
+        transaction.executeWithoutResult(status -> recordSubmission(visitId, editedDescription, editedAnswers));
+        try {
+            finish(load(visitId));
+        } catch (RuntimeException e) {
+            fail(visitId, e);
+        }
+    }
+
+    private void recordSubmission(Long visitId, String editedDescription, Map<Integer, String> editedAnswers) {
+        if (visitRepository.claimSubmission(visitId, Instant.now()) == 0) {
             throw ApiException.conflict("This visit is not waiting for your review");
         }
         List<QaPair> current = currentQaPairs(visitId);
@@ -187,42 +246,44 @@ public class VisitOrchestrator {
             }
         }
         caseLog.append(visitId, CaseEntryType.SUBMITTED, "The patient reviewed and submitted the visit.");
-        try {
-            finish(visit);
-        } catch (RuntimeException e) {
-            log.error("Visit {} failed after submit", visitId, e);
-            fail(visit, e.getMessage());
-        }
     }
 
-    /**
-     * "Try again" for a FAILED visit. Because everything done so far is in the case
-     * log, the visit can continue from where it stopped, as long as the initial summary
-     * was already written. (If it failed before that, the patient starts a new visit.)
-     */
+    /** Resume a failed visit from its saved intake, follow-up, or submitted review. */
     public void resume(Long visitId) {
         Visit visit = load(visitId);
         if (!canResume(visit)) {
-            throw ApiException.conflict("This visit cannot be continued. Please start a new visit.");
+            throw ApiException.conflict("This visit cannot be retried.");
         }
-        visit.resumeAfterFailure();
-        visit = visitRepository.save(visit);
+        boolean submitted = caseLog.getLatest(visitId, CaseEntryType.SUBMITTED).isPresent();
+        boolean hasInitialSummary = caseLog.getLatest(visitId, CaseEntryType.INITIAL_SUMMARY).isPresent();
+        String transcript = latestContent(visitId, CaseEntryType.TRANSCRIPT);
+        VisitStatus next = submitted ? VisitStatus.FORMATTING
+                : hasInitialSummary ? VisitStatus.FOLLOW_UP : transcript.isBlank() ? VisitStatus.TRANSCRIBING : VisitStatus.SUMMARISING;
+        if (visitRepository.claimRetry(visitId, next, Instant.now()) == 0) {
+            throw ApiException.conflict("This visit is already being retried or has moved on.");
+        }
+        log.info("Visit #{} | retry | {}", visitId, next);
+        visit = load(visitId);
         try {
-            if (caseLog.getLatest(visitId, CaseEntryType.SUBMITTED).isPresent()) {
-                finish(visit); // the patient had already submitted: only the last step is left
+            if (submitted) {
+                finish(visit);
+            } else if (!hasInitialSummary) {
+                if (transcript.isBlank()) startSavedIntake(visitId, "");
+                else summariseIntake(visit, transcript);
             } else if (!lastEntryIsQuestion(visitId)) {
                 askNextQuestionOrReview(visit);
             }
             // otherwise a question is already waiting for the patient
         } catch (RuntimeException e) {
-            log.error("Visit {} failed again after retry", visitId, e);
-            fail(visit, e.getMessage());
+            fail(visitId, e);
         }
     }
 
     public boolean canResume(Visit visit) {
-        return visit.getStatus() == VisitStatus.FAILED
-                && caseLog.getLatest(visit.getId(), CaseEntryType.INITIAL_SUMMARY).isPresent();
+        return visit.getStatus() == VisitStatus.FAILED && !visit.isIntakeRetryBlocked()
+                && (!visit.getIntakeRecordingPaths().isEmpty()
+                || caseLog.getLatest(visit.getId(), CaseEntryType.INITIAL_SUMMARY).isPresent()
+                || !latestContent(visit.getId(), CaseEntryType.TRANSCRIPT).isBlank());
     }
 
     private boolean lastEntryIsQuestion(Long visitId) {
@@ -278,20 +339,23 @@ public class VisitOrchestrator {
         // A retry after a failure in the formatter reuses the complete summary already written.
         String completeSummary = latestAfterSubmit(visitId, CaseEntryType.UPDATED_SUMMARY);
         if (completeSummary == null) {
-            completeSummary = summaryAgent.update(visitId, patient, initialSummary(visitId), qaPairs(visitId),
-                    corrections(visitId)).summary();
+            completeSummary = summaryAgent.update(visitId, patient, initialSummary(visitId), currentDescription(visitId),
+                    currentQaPairs(visitId), corrections(visitId)).summary();
             caseLog.append(visitId, CaseEntryType.UPDATED_SUMMARY, completeSummary);
         }
 
         List<String> reportTexts = reportTexts(visitId);
         var template = templateCatalog.defaultTemplate();
-        FormatterAgent.FormatterResult output = formatterAgent.run(visitId, template.content(), patient,
-                completeSummary, reportTexts);
-        caseLog.append(visitId, CaseEntryType.FINAL_SUMMARY, output.formattedSummary());
+        String formatted = latestAfterSubmit(visitId, CaseEntryType.FINAL_SUMMARY);
+        if (formatted == null) {
+            formatted = formatterAgent.run(visitId, template.content(), patient, completeSummary, reportTexts)
+                    .formattedSummary();
+            caseLog.append(visitId, CaseEntryType.FINAL_SUMMARY, formatted);
+        }
 
-        List<String> warnings = verifier.verify(output.formattedSummary(), reportTexts);
+        List<String> warnings = verifier.verify(formatted, reportTexts);
         visit.setWarnings(warnings.isEmpty() ? null : String.join("\n", warnings));
-        visit.setChiefComplaint(shorten(FormatterAgent.chiefComplaintOf(output.formattedSummary()), 300));
+        visit.setChiefComplaint(shorten(FormatterAgent.chiefComplaintOf(formatted), 300));
         visit.setSummaryTemplateId(template.id());
         setStatus(visit, VisitStatus.READY);
     }
@@ -436,6 +500,15 @@ public class VisitOrchestrator {
         }
     }
 
+    void snapshotSelectedHealth(Visit visit, boolean includeCurrent, List<Version> versions) {
+        PatientContext current = patientContext(visit.getPatientId());
+        PatientContext snapshot = new PatientContext(current.fullName(), current.age(), current.gender(),
+                includeCurrent ? current.knownConditions() : null, includeCurrent ? current.place() : null,
+                includeCurrent ? current.medicalHistory() : null, includeCurrent ? current.familyHistory() : null,
+                includeCurrent ? current.otherHealthInfo() : null, versions);
+        caseLog.append(visit.getId(), CaseEntryType.PATIENT_PROFILE, mapper.valueToTree(snapshot).toString());
+    }
+
     private PatientContext patientContext(Long patientId) {
         String name = userRepository.findById(patientId).map(u -> u.getFullName()).orElse("Patient");
         PatientProfile p = patientProfileRepository.findById(patientId).orElse(null);
@@ -446,13 +519,24 @@ public class VisitOrchestrator {
     }
 
     private Visit setStatus(Visit visit, VisitStatus status) {
+        VisitStatus previous = visit.getStatus();
         visit.setStatus(status);
-        return visitRepository.save(visit);
+        Visit saved = visitRepository.save(visit);
+        if (previous != status) {
+            log.info("Visit #{} | {}", visit.getId(), status);
+        }
+        return saved;
     }
 
-    private void fail(Visit visit, String reason) {
-        Visit fresh = load(visit.getId());
-        fresh.fail(shorten(reason == null ? "Unknown error" : reason, 1000));
+    private void fail(Long visitId, RuntimeException exception) {
+        Visit fresh = load(visitId);
+        if (fresh.getStatus() == VisitStatus.TRANSCRIBING && exception instanceof ApiException inputError
+                && (inputError.getStatus() == HttpStatus.BAD_REQUEST || inputError.getStatus() == HttpStatus.NOT_FOUND)) {
+            fresh.blockIntakeRetry();
+        }
+        String reason = AiFailure.describe(exception);
+        log.error("Visit #{} | {} failed | {}", visitId, fresh.getStatus(), reason, exception);
+        fresh.fail(shorten(reason, 1000));
         visitRepository.save(fresh);
     }
 

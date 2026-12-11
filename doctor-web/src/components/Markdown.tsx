@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm';
 export default function Markdown({ text }: { text: string }) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} disallowedElements={['a', 'img']} unwrapDisallowed>{text}</ReactMarkdown>
     </div>
   );
 }

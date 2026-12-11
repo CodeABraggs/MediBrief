@@ -71,7 +71,7 @@
         </dependency>
 
         <!-- AI: Spring AI's OpenAI-compatible client (no auto-configuration).
-             Both Groq and Gemini expose OpenAI-compatible APIs; AiProvidersConfig builds
+             Both Groq and DeepSeek expose OpenAI-compatible APIs; AiProvidersConfig builds
              one client per agent from the settings in application.yml. -->
         <dependency>
             <groupId>org.springframework.ai</groupId>
@@ -87,6 +87,12 @@
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox</artifactId>
             <version>${pdfbox.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- JWT -->

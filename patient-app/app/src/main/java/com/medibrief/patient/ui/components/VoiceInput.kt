@@ -34,9 +34,9 @@ import java.io.File
  * Holds the state of one voice recording. It lives in a ViewModel so a
  * recording survives screen rotation.
  */
-class RecorderController(context: Context) {
+class RecorderController(context: Context, directory: File = context.cacheDir) {
 
-    private val recorder = VoiceRecorder(context.applicationContext)
+    private val recorder = VoiceRecorder(context.applicationContext, directory)
     private var timer: Job? = null
 
     var isRecording by mutableStateOf(false)
@@ -49,6 +49,11 @@ class RecorderController(context: Context) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
+
+    fun restore(file: File, durationSeconds: Int) {
+        recordedFile = file
+        seconds = durationSeconds
+    }
 
     fun start(scope: CoroutineScope) {
         discard()
@@ -78,8 +83,12 @@ class RecorderController(context: Context) {
 
     fun play() {
         val file = recordedFile ?: return
+        error = null
         isPlaying = true
-        recorder.play(file) { isPlaying = false }
+        recorder.play(file) { failed ->
+            isPlaying = false
+            if (failed) error = "Could not play this recording."
+        }
     }
 
     fun stopPlaying() {
@@ -106,10 +115,11 @@ class RecorderController(context: Context) {
 
 /** Big record / stop / play / re-record controls. Asks for microphone permission when needed. */
 @Composable
-fun VoiceRecorderPanel(controller: RecorderController, scope: CoroutineScope, recordLabel: String = "🎤  Tap to record") {
+fun VoiceRecorderPanel(controller: RecorderController, scope: CoroutineScope, recordLabel: String = "🎤  Tap to record",
+                       enabled: Boolean = true) {
     val context = LocalContext.current
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) controller.start(scope)
+        if (granted && enabled) controller.start(scope)
     }
 
     fun startRecording() {
@@ -131,14 +141,14 @@ fun VoiceRecorderPanel(controller: RecorderController, scope: CoroutineScope, re
             controller.recordedFile != null -> {
                 Text("✓ Recorded ${formatSeconds(controller.seconds)}", style = MaterialTheme.typography.titleMedium)
                 if (controller.isPlaying) {
-                    BigButton("■  Stop listening", onClick = { controller.stopPlaying() }, secondary = true)
+                    BigButton("■  Stop listening", onClick = { controller.stopPlaying() }, enabled = enabled, secondary = true)
                 } else {
-                    BigButton("▶  Listen to recording", onClick = { controller.play() }, secondary = true)
+                    BigButton("▶  Listen to recording", onClick = { controller.play() }, enabled = enabled, secondary = true)
                 }
-                BigButton("↺  Record again", onClick = { startRecording() }, secondary = true)
+                BigButton("↺  Record again", onClick = { startRecording() }, enabled = enabled, secondary = true)
             }
             else -> {
-                Button(onClick = { startRecording() }, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp)) {
+                Button(onClick = { startRecording() }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp)) {
                     Text(recordLabel, style = MaterialTheme.typography.titleMedium)
                 }
             }
