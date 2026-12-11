@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { localDateKey, todayIso } from './format';
 import type { QueueItem } from './types';
 
 export function useVisitRecords(refreshMs?: number) {
@@ -37,6 +38,13 @@ export function useVisitRecords(refreshMs?: number) {
 
 export function newestFirst(a: QueueItem, b: QueueItem) {
   return Date.parse(b.submittedAt) - Date.parse(a.submittedAt) || b.visitId - a.visitId;
+}
+
+export function nextWaitingVisit(records: QueueItem[], excludingId?: number) {
+  const today = todayIso();
+  return records.filter((visit) => !visit.seenAt && visit.visitId !== excludingId &&
+    localDateKey(new Date(visit.submittedAt)) === today)
+    .sort((a, b) => newestFirst(b, a))[0];
 }
 
 export function patientName(record: QueueItem) {

@@ -2,7 +2,6 @@ package com.medibrief.patient.ui.home
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
@@ -30,6 +29,7 @@ import com.medibrief.patient.ui.components.ErrorMessage
 import com.medibrief.patient.ui.components.ScreenScaffold
 import com.medibrief.patient.ui.components.SecondaryText
 import com.medibrief.patient.ui.visit.visitDate
+import com.medibrief.patient.ui.visit.visitAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,7 +70,8 @@ fun HomeScreen(
                 local = null
                 matchingDraft = null
             }
-            online = visits.filter { !it.submitted && it.id != matchingDraft }
+            online = visits.filter { it.id != matchingDraft && it.status != "READY" &&
+                (!it.submitted || it.canRetry || it.isProcessing) }
         } catch (e: AppException) {
             error = e.message ?: "Could not load online drafts."
         }
@@ -78,20 +79,21 @@ fun HomeScreen(
 
     ScreenScaffold(title = "MediBrief") {
         Text("Hello, $name", style = MaterialTheme.typography.headlineMedium)
-        if (local == null) BigButton("Start a new visit", enabled = loadedLocal && !discarding, onClick = onNewVisit)
         if (local != null || online.isNotEmpty()) {
-            Text("Visit drafts", style = MaterialTheme.typography.titleLarge)
+            Text("Visits in progress", style = MaterialTheme.typography.titleLarge)
             local?.let { draft ->
-                DraftCard(draft.doctor.fullName, localDraftStage(draft.step), !discarding,
+                DraftCard(draft.doctor.fullName, localDraftStage(draft.step), "Resume visit", !discarding,
                     onContinue = onNewVisit,
                     onDiscard = { discard = DraftToDiscard(matchingDraft, isLocal = true) })
             }
             online.forEach { visit ->
                 DraftCard(visit.doctorName ?: "Doctor", "${onlineDraftStage(visit)} · ${visitDate(visit.createdAt)}",
-                    !discarding, onContinue = { onContinueDraft(visit) },
-                    onDiscard = { discard = DraftToDiscard(visit.id, isLocal = false) })
+                    visitAction(visit) ?: "View intake", !discarding, onContinue = { onContinueDraft(visit) },
+                    onDiscard = if (visit.submitted) null else ({ discard = DraftToDiscard(visit.id, isLocal = false) }))
             }
         }
+        if (local == null) BigButton("Start a new visit", enabled = loadedLocal && !discarding,
+            secondary = online.isNotEmpty(), onClick = onNewVisit)
         error?.let {
             ErrorMessage(it)
             TextButton(enabled = !discarding, onClick = { reload++ }) { Text("Refresh drafts") }
@@ -139,15 +141,14 @@ fun HomeScreen(
 private data class DraftToDiscard(val id: Long?, val isLocal: Boolean)
 
 @Composable
-private fun DraftCard(doctor: String, stage: String, enabled: Boolean, onContinue: () -> Unit, onDiscard: () -> Unit) {
+private fun DraftCard(doctor: String, stage: String, action: String, enabled: Boolean,
+                      onContinue: () -> Unit, onDiscard: (() -> Unit)?) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(doctor, style = MaterialTheme.typography.titleMedium)
             SecondaryText(stage)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(enabled = enabled, onClick = onContinue) { Text("Continue") }
-                TextButton(enabled = enabled, onClick = onDiscard) { Text("Discard") }
-            }
+            BigButton(action, enabled = enabled, onClick = onContinue)
+            if (onDiscard != null) TextButton(enabled = enabled, onClick = onDiscard) { Text("Discard draft") }
         }
     }
 }

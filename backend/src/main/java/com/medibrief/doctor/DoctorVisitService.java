@@ -1,5 +1,6 @@
 package com.medibrief.doctor;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import com.medibrief.doctor.dto.DoctorDtos.AgentLogDto;
 import com.medibrief.doctor.dto.DoctorDtos.CaseEntryDto;
 import com.medibrief.doctor.dto.DoctorDtos.Consultation;
 import com.medibrief.doctor.dto.DoctorDtos.ConsultationInput;
+import com.medibrief.doctor.dto.DoctorDtos.ConsultationStatus;
 import com.medibrief.doctor.dto.DoctorDtos.PatientInfo;
 import com.medibrief.doctor.dto.DoctorDtos.PreviewDto;
 import com.medibrief.doctor.dto.DoctorDtos.QueueItem;
@@ -105,7 +107,7 @@ public class DoctorVisitService {
                     p == null ? null : p.getAge(), p == null ? null : p.getGender(),
                     v.getChiefComplaint(), v.getComplaintCategory(), v.getStatus(),
                     v.getWarnings() != null && !v.getWarnings().isBlank(),
-                    v.getCreatedAt(), v.getUpdatedAt(), v.getSubmittedAt());
+                    v.getCreatedAt(), v.getUpdatedAt(), v.getSubmittedAt(), v.getSeenAt());
         }).toList();
     }
 
@@ -128,7 +130,7 @@ public class DoctorVisitService {
                 .map(DoctorVisitService::toConsultation).orElse(null);
         return new VisitDetail(v.getId(), v.getStatus(), v.getComplaintCategory(), v.getChiefComplaint(),
                 v.getQuestionsAsked(), v.getMaxQuestions(), v.getFailureReason(), orchestrator.canResume(v),
-                v.getCreatedAt(), v.getUpdatedAt(), v.getSubmittedAt(),
+                v.getCreatedAt(), v.getUpdatedAt(), v.getSubmittedAt(), v.getSeenAt(),
                 patientInfo(v, entries), finalSummary, v.getSummaryTemplateId(), warnings, transcript,
                 v.getIntakeSourceVisitId(), v.getStatus() == VisitStatus.READY ? VisitSummary.from(finalSummary, v.getWarnings()) : null,
                 consultation,
@@ -140,6 +142,12 @@ public class DoctorVisitService {
         loadForDoctor(doctorId, visitId);
         ConsultationNote note = consultationNotes.save(new ConsultationNote(visitId, input.insights(), input.medicines()));
         return toConsultation(note);
+    }
+
+    @Transactional
+    public ConsultationStatus setConsultationSeen(Long doctorId, Long visitId, boolean seen) {
+        visitRepository.setConsultationSeen(visitId, doctorId, seen, Instant.now());
+        return new ConsultationStatus(loadForDoctor(doctorId, visitId).getSeenAt());
     }
 
     private static Consultation toConsultation(ConsultationNote note) {

@@ -12,6 +12,7 @@ import com.medibrief.visit.VisitStatus;
 import com.medibrief.visit.dto.VisitSummary;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /** The JSON shapes used by the doctor website, kept together in one file. */
@@ -33,7 +34,8 @@ public final class DoctorDtos {
             boolean hasWarnings,
             Instant createdAt,
             Instant updatedAt,
-            Instant submittedAt) {
+            Instant submittedAt,
+            Instant seenAt) {
     }
 
     public record PatientInfo(Long id, String fullName, Integer age, String gender, String knownConditions,
@@ -60,6 +62,7 @@ public final class DoctorDtos {
             Instant createdAt,
             Instant updatedAt,
             Instant submittedAt,
+            Instant seenAt,
             PatientInfo patient,
             String finalSummary,
             String summaryTemplateId,
@@ -76,6 +79,12 @@ public final class DoctorDtos {
     }
 
     public record ConsultationInput(@Size(max = 8000) String insights, @Size(max = 8000) String medicines) {
+    }
+
+    public record ConsultationStatus(Instant seenAt) {
+    }
+
+    public record ConsultationStatusInput(@NotNull Boolean seen) {
     }
 
     public record AgentLogDto(

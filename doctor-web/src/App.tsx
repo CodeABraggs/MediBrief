@@ -1,37 +1,39 @@
 import type { ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import HistoryPage from './pages/HistoryPage';
-import PatientsPage from './pages/PatientsPage';
 import QuestionsPage from './pages/QuestionsPage';
 import QueuePage from './pages/QueuePage';
-import VisitPage from './pages/VisitPage';
 
 function RequireLogin({ children }: { children: ReactNode }) {
   const { doctor } = useAuth();
   return doctor ? <>{children}</> : <Navigate to="/login" replace />;
 }
 
+async function loadPatientsPage() {
+  return { Component: (await import('./pages/PatientsPage')).default };
+}
+
+const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  {
+    element: <RequireLogin><Layout /></RequireLogin>,
+    hydrateFallbackElement: <main className="page" role="status">Loading workspace…</main>,
+    children: [
+      { path: '/', element: <QueuePage /> },
+      { path: '/history', element: <HistoryPage /> },
+      { path: '/patients', lazy: loadPatientsPage },
+      { path: '/patients/:patientId', lazy: loadPatientsPage },
+      { path: '/visits/:id', lazy: async () => ({ Component: (await import('./pages/VisitPage')).default }) },
+      { path: '/questions', element: <QuestionsPage /> },
+      { path: '/question-banks/*', element: <Navigate to="/questions" replace /> },
+    ],
+  },
+  { path: '*', element: <Navigate to="/" replace /> },
+]);
+
 export default function App() {
-  return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route element={<RequireLogin><Layout /></RequireLogin>}>
-            <Route path="/" element={<QueuePage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/patients" element={<PatientsPage />} />
-            <Route path="/patients/:patientId" element={<PatientsPage />} />
-            <Route path="/visits/:id" element={<VisitPage />} />
-            <Route path="/questions" element={<QuestionsPage />} />
-            <Route path="/question-banks/*" element={<Navigate to="/questions" replace />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
-  );
+  return <AuthProvider><RouterProvider router={router} /></AuthProvider>;
 }

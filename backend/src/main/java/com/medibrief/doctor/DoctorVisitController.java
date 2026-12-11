@@ -19,6 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.medibrief.doctor.dto.DoctorDtos.AgentLogDto;
 import com.medibrief.doctor.dto.DoctorDtos.Consultation;
 import com.medibrief.doctor.dto.DoctorDtos.ConsultationInput;
+import com.medibrief.doctor.dto.DoctorDtos.ConsultationStatus;
+import com.medibrief.doctor.dto.DoctorDtos.ConsultationStatusInput;
 import com.medibrief.doctor.dto.DoctorDtos.PreviewDto;
 import com.medibrief.doctor.dto.DoctorDtos.QueueItem;
 import com.medibrief.doctor.dto.DoctorDtos.TemplateChoice;
@@ -60,6 +62,12 @@ public class DoctorVisitController {
     public Consultation saveConsultation(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                          @Valid @RequestBody ConsultationInput input) {
         return doctorVisitService.saveConsultation(user.id(), id, input);
+    }
+
+    @PutMapping("/visits/{id}/consultation-status")
+    public ConsultationStatus setConsultationSeen(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                                   @Valid @RequestBody ConsultationStatusInput input) {
+        return doctorVisitService.setConsultationSeen(user.id(), id, input.seen());
     }
 
     @PostMapping("/visits/{id}/retry")

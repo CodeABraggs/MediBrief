@@ -22,6 +22,13 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
             """)
     List<Visit> findSubmittedForDoctor(Long doctorId, VisitStatus status);
 
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            update Visit v set v.seenAt = case when :seen = true then coalesce(v.seenAt, :now) else null end
+            where v.id = :id and v.doctorId = :doctorId and v.submittedAt is not null and v.discardedAt is null
+            """)
+    int setConsultationSeen(Long id, Long doctorId, boolean seen, Instant now);
+
     @Transactional
     @Modifying
     @Query("""

@@ -1,6 +1,7 @@
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
+import VisitComparison from '../components/VisitComparison';
 import { formatDate, formatDateTime, initials, patientLine, titleCase } from '../format';
 import type { QueueItem } from '../types';
 import { newestFirst, patientName, useVisitRecords } from '../visitRecords';
@@ -21,6 +22,13 @@ export default function PatientsPage() {
 
   const patientVisits = patientId ? patients.get(Number(patientId)) : undefined;
   const lastVisit = patientVisits?.[0];
+  const comparing = !!patientVisits && patientVisits.length >= 2 && params.get('compare') === '1';
+  const laterId = patientVisits?.find(({ visitId }) => visitId === Number(params.get('later')))?.visitId ?? lastVisit?.visitId;
+  const selectedIndex = patientVisits?.findIndex(({ visitId }) => visitId === laterId) ?? -1;
+  const previousVisit = selectedIndex >= 0 ? patientVisits?.[selectedIndex + 1] : undefined;
+  const earlierId = patientVisits?.find(({ visitId }) => visitId !== laterId && visitId === Number(params.get('earlier')))?.visitId ??
+    previousVisit?.visitId ??
+    patientVisits?.find(({ visitId }) => visitId !== laterId)?.visitId;
   const directory = [...patients.values()].filter(([item]) =>
     [patientName(item).toLowerCase(), String(item.patientId)].some((value) => value.includes(search.trim().toLowerCase())),
   ).sort(([a], [b]) => sort === 'name' ? patientName(a).localeCompare(patientName(b)) : newestFirst(a, b));
@@ -29,6 +37,16 @@ export default function PatientsPage() {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
+    setParams(next, { replace: true });
+  }
+
+  function toggleComparison() {
+    const next = new URLSearchParams(params);
+    if (comparing) {
+      next.delete('compare');
+      next.delete('earlier');
+      next.delete('later');
+    } else next.set('compare', '1');
     setParams(next, { replace: true });
   }
 
@@ -48,7 +66,16 @@ export default function PatientsPage() {
       {!records && loading && <p className="empty" role="status">Loading patient records…</p>}
       {patientId && records && !lastVisit && <div className="card empty">No visits found for this patient.</div>}
       {patientVisits && <section className="card">
-        <div className="panel-heading"><div><h2>Visit timeline</h2><p>{patientVisits.length} {patientVisits.length === 1 ? 'visit' : 'visits'}</p></div></div>
+        <div className="panel-heading">
+          <div><h2>Visit timeline</h2><p>{patientVisits.length} {patientVisits.length === 1 ? 'visit' : 'visits'}</p></div>
+          {patientVisits.length >= 2 && <button type="button" className="btn" aria-expanded={comparing} onClick={toggleComparison}>
+            {comparing ? 'Close comparison' : 'Compare visits'}
+          </button>}
+        </div>
+        {params.get('compare') === '1' && patientVisits.length < 2 &&
+          <p className="panel-alert muted" role="status">A second visit is needed to compare records.</p>}
+        {comparing && earlierId != null && laterId != null && <VisitComparison key={patientId}
+          visits={patientVisits} earlierId={earlierId} laterId={laterId} onChange={(field, id) => filter(field, String(id))} />}
         <ol className="timeline">
           {patientVisits.map((item) => (
             <li key={item.visitId}>
@@ -56,7 +83,8 @@ export default function PatientsPage() {
               <Link to={`/visits/${item.visitId}`} state={{ from: pathname + query }} className="timeline-link">
                 <span><small>{formatDateTime(item.submittedAt)} · Visit #{item.visitId}</small>
                   <strong>{item.chiefComplaint || titleCase(item.complaintCategory) || 'Pre-visit intake'}</strong></span>
-                <StatusBadge status={item.status} /><Icon name="chevron" className="row-arrow" />
+                <StatusBadge status={item.status} />{item.seenAt && <span className="badge badge-ok">Seen</span>}
+                <Icon name="chevron" className="row-arrow" />
               </Link>
             </li>
           ))}
@@ -74,7 +102,7 @@ export default function PatientsPage() {
             <li key={item.patientId}><Link to={`/patients/${item.patientId}`} className="directory-link">
               <span className="avatar">{initials(item.patientName)}</span>
               <span className="directory-name"><strong>{patientName(item)}</strong><small>{patientLine(item.patientAge, item.patientGender) || `Patient #${item.patientId}`}</small></span>
-              <span className="directory-visit"><strong>{earlier.length + 1} {earlier.length ? 'visits' : 'visit'}</strong><small>Last seen {formatDate(item.submittedAt)}</small></span>
+              <span className="directory-visit"><strong>{earlier.length + 1} {earlier.length ? 'visits' : 'visit'}</strong><small>Last intake {formatDate(item.submittedAt)}</small></span>
               <Icon name="chevron" className="row-arrow" />
             </Link></li>
           ))}

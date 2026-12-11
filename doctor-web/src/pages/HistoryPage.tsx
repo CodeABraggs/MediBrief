@@ -21,6 +21,8 @@ export default function HistoryPage() {
   const from = params.get('start') ?? '';
   const to = params.get('end') ?? '';
   const sort = params.get('sort') ?? 'newest';
+  const consultation = params.get('consultation') ?? '';
+  const intake = params.get('intake') ?? '';
   const invalidRange = period === 'range' && !!from && !!to && from > to;
   const years = [...new Set([today.slice(0, 4), year, ...(records ?? []).map((item) => localDateKey(new Date(item.submittedAt)).slice(0, 4))])].sort().reverse();
 
@@ -33,6 +35,11 @@ export default function HistoryPage() {
   }
 
   const shown = (records ?? []).filter((item) => {
+    if (consultation === 'seen' && !item.seenAt) return false;
+    if (consultation === 'waiting' && item.seenAt) return false;
+    if (intake === 'review' && !item.hasWarnings) return false;
+    if (intake === 'failed' && item.status !== 'FAILED') return false;
+    if (intake === 'ready' && item.status !== 'READY') return false;
     const date = localDateKey(new Date(item.submittedAt));
     if (period === 'day' && day && day !== date) return false;
     if (period === 'month' && month && !date.startsWith(month)) return false;
@@ -63,6 +70,13 @@ export default function HistoryPage() {
             <label>From<input type="date" value={from} onChange={(e) => change('start', e.target.value)} /></label>
             <label>Through<input type="date" value={to} onChange={(e) => change('end', e.target.value)} /></label>
           </>}
+          <label>Consultation<select value={consultation} onChange={(e) => change('consultation', e.target.value)}>
+            <option value="">All consultations</option><option value="waiting">Waiting</option><option value="seen">Seen</option>
+          </select></label>
+          <label>Intake<select value={intake} onChange={(e) => change('intake', e.target.value)}>
+            <option value="">All intakes</option><option value="ready">Summary ready</option>
+            <option value="review">Values to verify</option><option value="failed">Summary failed</option>
+          </select></label>
           <label>Sort by<select value={sort} onChange={(e) => change('sort', e.target.value)}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="patient">Patient name</option></select></label>
         </div>
         <div className="record-count">

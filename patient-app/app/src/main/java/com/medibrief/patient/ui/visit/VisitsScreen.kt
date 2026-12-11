@@ -38,7 +38,7 @@ fun VisitsScreen(repository: Repository, onBack: () -> Unit, onContinue: (Visit)
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         try {
-            visits = repository.visits().filter { it.submitted }
+            visits = repository.visits().sortedWith(compareBy<Visit> { it.submitted }.thenByDescending { it.createdAt })
         } catch (e: AppException) {
             error = e.message
         }
@@ -50,28 +50,26 @@ fun VisitsScreen(repository: Repository, onBack: () -> Unit, onContinue: (Visit)
         when {
             list == null -> if (error == null) Waiting("Loading…")
             list.isEmpty() -> SecondaryText("You have no visits yet.")
-            else -> list.forEach { v ->
-                val action: (() -> Unit)? = when {
-                    v.status == "READY" -> ({ onSummary(v.id) })
-                    v.isWaitingForAnswer || v.isWaitingForReview || v.isProcessing || v.canRetry -> ({ onContinue(v) })
-                    else -> null
+            else -> list.forEach { visit ->
+                Card(Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    VisitHistoryItem(visit) {
+                        if (visit.status == "READY") onSummary(visit.id) else onContinue(visit)
+                    }
                 }
-                val content: @Composable () -> Unit = { VisitHistoryItem(v) }
-                val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                if (action == null) Card(Modifier.fillMaxWidth(), colors = colors) { content() }
-                else Card(onClick = action, modifier = Modifier.fillMaxWidth(), colors = colors) { content() }
             }
         }
     }
 }
 
 @Composable
-private fun VisitHistoryItem(visit: Visit) {
+private fun VisitHistoryItem(visit: Visit, onOpen: () -> Unit) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(visit.doctorName ?: "Doctor", style = MaterialTheme.typography.titleMedium)
         SecondaryText(visitDate(visit.createdAt))
-        Text(patientStatus(visit), style = MaterialTheme.typography.bodyMedium,
-            color = if (visit.status == "FAILED") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        val action = visitAction(visit)
+        if (action != null) BigButton(action, onClick = onOpen)
+        else SecondaryText(if (visit.status == "FAILED") "Could not be completed" else "Visit intake")
     }
 }
 
@@ -79,13 +77,13 @@ internal fun visitDate(instant: String): String = runCatching {
     DateTimeFormatter.ofPattern("d MMM yyyy").withZone(ZoneId.systemDefault()).format(Instant.parse(instant))
 }.getOrElse { instant.take(10) }
 
-private fun patientStatus(v: Visit) = when {
-    v.status == "READY" -> "View visit summary"
-    v.status == "FAILED" && v.canRetry -> "Summary interrupted. Tap to retry."
-    v.status == "FAILED" -> "Could not be completed"
-    v.isWaitingForAnswer -> "Continue answering questions"
-    v.isWaitingForReview -> "Review and submit"
-    else -> "Being prepared…"
+internal fun visitAction(visit: Visit): String? = when {
+    visit.status == "READY" -> "View summary"
+    visit.status == "FAILED" && visit.canRetry -> "Retry summary"
+    visit.isWaitingForAnswer -> "Answer questions"
+    visit.isWaitingForReview -> "Review and submit"
+    visit.isProcessing -> "Check progress"
+    else -> null
 }
 
 @Composable

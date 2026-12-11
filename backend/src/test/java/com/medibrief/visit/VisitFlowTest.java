@@ -287,6 +287,30 @@ class VisitFlowTest {
         mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
                 .andExpect(jsonPath("$.consultation.insights").value("Reviewed attached report."))
                 .andExpect(jsonPath("$.consultation.medicines").value("Doctor-entered instructions"));
+
+        String statusUrl = consultationUrl + "-status";
+        String seen = "{\"seen\":true}";
+        mockMvc.perform(put(statusUrl).header("Authorization", otherDoctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(seen))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put(statusUrl).header("Authorization", patient.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(seen))
+                .andExpect(status().isForbidden());
+        JsonNode seenStatus = json(mockMvc.perform(put(statusUrl).header("Authorization", doctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(seen))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.seenAt").exists()));
+        String seenAt = seenStatus.get("seenAt").asText();
+        mockMvc.perform(put(statusUrl).header("Authorization", doctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(seen))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.seenAt").value(seenAt));
+        mockMvc.perform(get("/api/doctor/visits").param("status", "READY").header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$[0].seenAt").value(seenAt));
+        mockMvc.perform(put(statusUrl).header("Authorization", doctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"seen\":false}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.seenAt").doesNotExist());
+        mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
+                .andExpect(jsonPath("$.status").value("READY")).andExpect(jsonPath("$.seenAt").doesNotExist());
+
         assertThat(json(mockMvc.perform(get(summaryUrl).header("Authorization", patient.bearer())))).isEqualTo(patientSummary);
         mockMvc.perform(get("/api/doctor/visits/" + visitId + "/agent-logs").header("Authorization", doctor.bearer()))
                 .andExpect(status().isOk())

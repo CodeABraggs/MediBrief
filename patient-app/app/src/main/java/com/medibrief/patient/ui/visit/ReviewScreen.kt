@@ -1,14 +1,18 @@
 package com.medibrief.patient.ui.visit
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,7 +42,6 @@ import com.medibrief.patient.ui.components.BigButton
 import com.medibrief.patient.ui.components.AudioPreview
 import com.medibrief.patient.ui.components.AudioPreviewDialog
 import com.medibrief.patient.ui.components.ErrorMessage
-import com.medibrief.patient.ui.components.InfoCard
 import com.medibrief.patient.ui.components.ScreenScaffold
 import com.medibrief.patient.ui.components.SecondaryText
 import com.medibrief.patient.ui.components.StepIndicator
@@ -160,7 +163,23 @@ fun ReviewScreen(repository: Repository, visitId: Long, onBack: () -> Unit, onSu
         if (visit?.status == "READY") onSubmitted(visit)
     }
 
-    ScreenScaffold(title = "Check and submit", onBack = if (vm.submitting) null else onBack) {
+    ScreenScaffold(
+        title = "Check and submit",
+        onBack = if (vm.submitting) null else onBack,
+        bottomBar = {
+            if (review?.editable == true && visit?.isWaitingForReview == true && !vm.submitting) {
+                Surface(tonalElevation = 2.dp) {
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center) {
+                        Box(Modifier.widthIn(max = 600.dp)) {
+                            BigButton("Submit to ${review.doctorName ?: "the doctor"}",
+                                onClick = vm::submit, enabled = vm.canSubmit)
+                        }
+                    }
+                }
+            }
+        },
+    ) {
         StepIndicator(7)
         when {
             vm.submitting -> {
@@ -186,8 +205,15 @@ fun ReviewScreen(repository: Repository, visitId: Long, onBack: () -> Unit, onSu
 private fun ReviewForm(vm: ReviewViewModel, review: Review, repository: Repository) {
     var documentPreview by remember { mutableStateOf<Report?>(null) }
     var audioPreview by remember { mutableStateOf(false) }
-    InfoCard("Please check what you told us. You can change anything before it goes to " +
-        "${review.doctorName ?: "the doctor"}.")
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Sending to ${review.doctorName ?: "your doctor"}", style = MaterialTheme.typography.titleMedium)
+            Text("Symptom description")
+            Text("Attached files (${review.reports.size})")
+            Text("Shared health history (${review.sharedHealthHistory.size})")
+            Text("Answers (${vm.answers.values.count { it.isNotBlank() }})")
+        }
+    }
 
     SectionTitle("What you told us")
     EditableText(label = "Your problem", value = vm.description, minLines = 4,
@@ -226,9 +252,6 @@ private fun ReviewForm(vm: ReviewViewModel, review: Review, repository: Reposito
             onChange = { vm.answers[a.number] = it.take(2000) })
     }
 
-    BigButton("✓  Submit to ${review.doctorName ?: "the doctor"}", onClick = vm::submit, enabled = vm.canSubmit)
-    SecondaryText("After you submit, the doctor reads a short summary before seeing you.")
-
     documentPreview?.let { ReportPreviewDialog(repository, it, onClose = { documentPreview = null }) }
     if (audioPreview) AudioPreviewDialog(repository, AudioPreview.Visit(review.visitId, review.recordingCount),
         onClose = { audioPreview = false })
@@ -246,16 +269,13 @@ private fun EditableText(label: String, value: String, minLines: Int, onChange: 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f))
-                TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "✏ Change") }
-            }
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             if (editing) {
                 OutlinedTextField(value, onChange, minLines = minLines, modifier = Modifier.fillMaxWidth())
             } else {
                 Text(value.ifBlank { "(no answer)" }, style = MaterialTheme.typography.bodyLarge)
             }
+            TextButton(onClick = { editing = !editing }) { Text(if (editing) "Done" else "Change") }
         }
     }
 }

@@ -60,11 +60,20 @@ fun NewVisitScreen(repository: Repository, onBack: () -> Unit, onSent: (Visit) -
     val context = LocalContext.current.applicationContext
     val vm: NewVisitViewModel = viewModel { NewVisitViewModel(repository, context) }
     val back = { vm.back(onBack) }
+    val category = when (vm.step) {
+        NewVisitStep.REPORTS -> IntakeCategory.REPORT
+        NewVisitStep.MEDICINES -> IntakeCategory.PRESCRIPTION_OR_MEDICINE
+        else -> null
+    }
+    val noDocumentsSelected = vm.selectedReports.isEmpty() || category?.let(vm::selectedDocuments)?.isEmpty() == true
+    val sharingHistory = vm.includeCurrentProfile || vm.selectedHistory.isNotEmpty()
     val nextLabel = when (vm.step) {
         NewVisitStep.AUDIO -> "Next: reports"
-        NewVisitStep.REPORTS -> "Next: prescriptions and medicines"
-        NewVisitStep.MEDICINES -> "Next: health history"
-        NewVisitStep.HISTORY -> "Continue to follow-up"
+        NewVisitStep.REPORTS -> if (noDocumentsSelected) "Continue without reports"
+            else "Next: prescriptions and medicines"
+        NewVisitStep.MEDICINES -> if (noDocumentsSelected) "Continue without prescriptions or medicines"
+            else "Next: health history"
+        NewVisitStep.HISTORY -> if (sharingHistory) "Continue to follow-up" else "Continue without health history"
         else -> null
     }
     BackHandler(enabled = vm.step != NewVisitStep.DOCTOR, onBack = back)
@@ -81,7 +90,7 @@ fun NewVisitScreen(repository: Repository, onBack: () -> Unit, onSent: (Visit) -
                 }
             },
             bottomBar = {
-                if (nextLabel != null) {
+                if (nextLabel != null && (vm.step != NewVisitStep.HISTORY || vm.historyDraft == null)) {
                     Surface(tonalElevation = 2.dp) {
                         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center) {
@@ -98,9 +107,11 @@ fun NewVisitScreen(repository: Repository, onBack: () -> Unit, onSent: (Visit) -
             when (vm.step) {
                 NewVisitStep.DOCTOR -> ChooseDoctor(vm)
                 NewVisitStep.AUDIO -> Describe(vm, repository)
-                NewVisitStep.REPORTS -> ChooseDocuments(vm, repository, IntakeCategory.REPORT)
-                NewVisitStep.MEDICINES -> ChooseDocuments(vm, repository, IntakeCategory.PRESCRIPTION_OR_MEDICINE)
-                NewVisitStep.HISTORY -> ChooseHealthHistory(vm)
+                NewVisitStep.REPORTS, NewVisitStep.MEDICINES -> {
+                    val documentCategory = checkNotNull(category)
+                    ChooseDocuments(vm, repository, documentCategory) { vm.skipDocuments(documentCategory, onSent) }
+                }
+                NewVisitStep.HISTORY -> ChooseHealthHistory(vm) { vm.skipHealthHistory(onSent) }
                 NewVisitStep.SENDING -> Waiting("Sending your intake and preparing follow-up questions…")
             }
         }
@@ -219,12 +230,20 @@ private fun PreviousIntakePicker(vm: NewVisitViewModel, onPreview: (AudioPreview
 }
 
 @Composable
-private fun ChooseDocuments(vm: NewVisitViewModel, repository: Repository, category: IntakeCategory) {
+private fun ChooseDocuments(vm: NewVisitViewModel, repository: Repository, category: IntakeCategory, onSkip: () -> Unit) {
     val medicines = category == IntakeCategory.PRESCRIPTION_OR_MEDICINE
     var showOtherFiles by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Report?>(null) }
     SecondaryText(if (medicines) "Add prescriptions as images or PDFs, and photos of medicine packaging. This step is optional."
         else "Add lab results or other medical reports as images or PDFs. This step is optional.")
+    vm.selectedDocuments(category)?.let { selected ->
+        SecondaryText(if (selected.isEmpty()) "No files selected" else "${selected.size} selected")
+        if (selected.isNotEmpty()) {
+            TextButton(enabled = vm.canAdvance, onClick = onSkip) {
+                Text(if (medicines) "Continue without prescriptions or medicines" else "Continue without reports")
+            }
+        }
+    }
     ReportUploadButtons(enabled = !vm.busy && !vm.loading,
         onPicked = { uri -> vm.uploadDocuments(listOf(uri), category) },
         onMultiplePicked = { uris -> vm.uploadDocuments(uris, category) })
@@ -237,9 +256,7 @@ private fun ChooseDocuments(vm: NewVisitViewModel, repository: Repository, categ
         documents.isNotEmpty() -> {
             val here = documents.filter { vm.documentSection(it) == category }
             val other = documents.filter { vm.documentSection(it) != category }
-            val count = here.count { it.id in vm.selectedReports }
             Text("Saved files", style = MaterialTheme.typography.titleMedium)
-            SecondaryText("$count selected")
             here.forEach { document ->
                 IntakeDocument(document, document.id in vm.selectedReports, inThisSection = true,
                     onSelect = { vm.toggleReport(document, category) }, onPreview = { preview = document })
@@ -286,7 +303,7 @@ private fun IntakeDocument(report: Report, selected: Boolean, inThisSection: Boo
 }
 
 @Composable
-private fun ChooseHealthHistory(vm: NewVisitViewModel) {
+private fun ChooseHealthHistory(vm: NewVisitViewModel, onSkip: () -> Unit) {
     val draft = vm.historyDraft
     if (draft != null) {
         Text("New health history version", style = MaterialTheme.typography.titleMedium)
@@ -299,7 +316,12 @@ private fun ChooseHealthHistory(vm: NewVisitViewModel) {
         return
     }
 
-    SecondaryText("Choose the history you want to share with this doctor. You can select more than one version.")
+    SecondaryText("Health history is optional. Choose what you want to share with this doctor.")
+    val selectedCount = vm.selectedHistory.size + if (vm.includeCurrentProfile) 1 else 0
+    SecondaryText(if (selectedCount == 0) "No health history selected" else "$selectedCount selected")
+    if (selectedCount > 0) {
+        TextButton(enabled = vm.canAdvance, onClick = onSkip) { Text("Continue without health history") }
+    }
     val versions = vm.history
     when {
         vm.loading -> Waiting("Loading your health history…")

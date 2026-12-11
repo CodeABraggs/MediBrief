@@ -79,6 +79,10 @@ export const api = {
     json<Consultation>(`/api/doctor/visits/${id}/consultation`, {
       method: 'PUT', body: JSON.stringify({ insights, medicines }),
     }),
+  setConsultationSeen: (id: number, seen: boolean) =>
+    json<{ seenAt: string | null }>(`/api/doctor/visits/${id}/consultation-status`, {
+      method: 'PUT', body: JSON.stringify({ seen }),
+    }),
 
   agentLogs: (id: number) => json<AgentLog[]>(`/api/doctor/visits/${id}/agent-logs`),
 

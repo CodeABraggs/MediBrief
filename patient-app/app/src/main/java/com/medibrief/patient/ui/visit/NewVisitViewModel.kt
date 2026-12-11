@@ -198,6 +198,19 @@ internal class NewVisitViewModel(private val repository: Repository, context: Co
 
     fun documentSection(report: Report) = documentSections[report.id] ?: report.visitCategory
 
+    fun selectedDocuments(category: IntakeCategory) = reports?.filter {
+        it.id in selectedReports && documentSection(it) == category
+    }
+
+    fun skipDocuments(category: IntakeCategory, onResult: (Visit) -> Unit) {
+        if (!canAdvance) return
+        val documents = selectedDocuments(category) ?: return
+        val ids = documents.map { it.id }.toSet()
+        selectedReports = selectedReports - ids
+        documentSections = documentSections - ids
+        next(onResult)
+    }
+
     fun toggleReport(report: Report, category: IntakeCategory) {
         if (report.id in selectedReports && documentSection(report) == category) {
             selectedReports = selectedReports - report.id
@@ -239,6 +252,13 @@ internal class NewVisitViewModel(private val repository: Repository, context: Co
 
     fun toggleHistory(id: Long) {
         selectedHistory = toggle(selectedHistory, id)
+    }
+
+    fun skipHealthHistory(onResult: (Visit) -> Unit) {
+        if (!canAdvance) return
+        includeCurrentProfile = false
+        selectedHistory = emptySet()
+        next(onResult)
     }
 
     fun closeHistoryEditor() {

@@ -46,6 +46,7 @@ export interface QueueItem {
   createdAt: string;
   updatedAt: string;
   submittedAt: string;
+  seenAt: string | null;
 }
 
 export interface HealthProfile {
@@ -97,6 +98,7 @@ export interface VisitDetail {
   createdAt: string;
   updatedAt: string;
   submittedAt: string;
+  seenAt: string | null;
   patient: PatientInfo;
   finalSummary: string | null;
   summaryTemplateId: string | null;

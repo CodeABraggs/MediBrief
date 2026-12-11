@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 
 /**
@@ -6,30 +6,29 @@ import { api } from '../api';
  * This hook downloads the file once and gives back a temporary object URL.
  */
 export function useReportUrl(reportId: number | null) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [file, setFile] = useState<{ id: number; url: string | null } | null>(null);
 
   useEffect(() => {
     if (reportId == null) return;
     let objectUrl: string | null = null;
     let cancelled = false;
-    setUrl(null);
-    setFailed(false);
+    setFile(null);
     api
       .reportFile(reportId)
       .then((blob) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
+        setFile({ id: reportId, url: objectUrl });
       })
-      .catch(() => !cancelled && setFailed(true));
+      .catch(() => { if (!cancelled) setFile({ id: reportId, url: null }); });
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [reportId]);
 
-  return { url, failed };
+  const current = file?.id === reportId ? file : null;
+  return { url: current?.url ?? null, failed: current != null && current.url == null };
 }
 
 export function ReportThumbnail({ id, contentType, name }: { id: number; contentType: string; name: string }) {
@@ -45,35 +44,60 @@ export function ReportThumbnail({ id, contentType, name }: { id: number; content
 export function ReportViewer({
   report,
   onClose,
+  inline = false,
+  navigation,
 }: {
   report: { id: number; contentType: string; originalFilename: string };
   onClose: () => void;
+  inline?: boolean;
+  navigation?: { position: number; total: number; previous?: () => void; next?: () => void };
 }) {
   const { url, failed } = useReportUrl(report.id);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    const viewer = dialog.current;
+    const trigger = document.activeElement;
+    viewer?.showModal();
+    heading.current?.focus({ preventScroll: true });
+    function onEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && heading.current?.closest('section')?.contains(document.activeElement)) close.current();
+    }
+    if (inline) window.addEventListener('keydown', onEscape);
+    return () => {
+      if (viewer?.open) viewer.close();
+      if (inline) window.removeEventListener('keydown', onEscape);
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [inline]);
 
-  return (
-    <div className="overlay" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="viewer" onClick={(e) => e.stopPropagation()}>
+  const content = <>
         <div className="viewer-bar">
-          <strong>{report.originalFilename}</strong>
+          <strong ref={inline ? heading : undefined} tabIndex={inline ? -1 : undefined}>{report.originalFilename}</strong>
           <div className="row gap">
             {url && (
               <a className="btn btn-ghost" href={url} download={report.originalFilename}>
                 Download
               </a>
             )}
-            <button className="btn" onClick={onClose}>Close</button>
+            <button className="btn" onClick={onClose} autoFocus={!inline}>Close</button>
           </div>
         </div>
-        <div className="viewer-body">
-          {failed && <p className="muted">Could not load this file.</p>}
-          {!failed && !url && <p className="muted">Loading…</p>}
+        {navigation && <div className="viewer-navigation" aria-label="Browse attached reports">
+          <button type="button" className="btn btn-ghost" disabled={!navigation.previous} onClick={navigation.previous}>
+            Previous <span className="visually-hidden">report</span>
+          </button>
+          <span className="muted small" role="status">{navigation.position} of {navigation.total}</span>
+          <button type="button" className="btn btn-ghost" disabled={!navigation.next} onClick={navigation.next}>
+            Next <span className="visually-hidden">report</span>
+          </button>
+        </div>}
+        <div key={report.id} className="viewer-body">
+          {failed && <p className="muted" role="alert">Could not load this file.</p>}
+          {!failed && !url && <p className="muted" role="status">Loading…</p>}
           {url && report.contentType === 'application/pdf' && (
             <iframe title={report.originalFilename} src={url} className="viewer-pdf" />
           )}
@@ -81,7 +105,16 @@ export function ReportViewer({
             <img src={url} alt={report.originalFilename} className="viewer-img" />
           )}
         </div>
+  </>;
+  if (inline) return <section className="card viewer viewer-inline" aria-label={'Original report: ' + report.originalFilename}>
+    {content}
+  </section>;
+  return (
+    <dialog ref={dialog} className="overlay" aria-label={report.originalFilename} onClick={onClose}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}>
+      <div className="viewer" onClick={(event) => event.stopPropagation()}>
+        {content}
       </div>
-    </div>
+    </dialog>
   );
 }

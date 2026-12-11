@@ -49,6 +49,9 @@ public class Visit {
     @Column(name = "submitted_at", updatable = false, insertable = false)
     private Instant submittedAt;
 
+    @Column(name = "seen_at", updatable = false, insertable = false)
+    private Instant seenAt;
+
     @Column(name = "discarded_at", updatable = false, insertable = false)
     private Instant discardedAt;
 
@@ -166,6 +169,10 @@ public class Visit {
 
     public Instant getSubmittedAt() {
         return submittedAt;
+    }
+
+    public Instant getSeenAt() {
+        return seenAt;
     }
 
     public Instant getDiscardedAt() {
