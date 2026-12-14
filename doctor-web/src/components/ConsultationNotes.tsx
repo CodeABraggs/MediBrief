@@ -6,7 +6,7 @@ import Icon from './Icon';
 import MedicationDialog from './MedicationDialog';
 
 const MAX_MEDICATIONS = 30;
-const medicationFields = ['name', 'strength', 'dose', 'route', 'frequency', 'duration', 'instructions'] as const;
+const medicationFields = ['name', 'strength', 'dose', 'route', 'frequency', 'duration', 'instructions', 'mealTiming'] as const;
 
 function sameMedications(expected: PrescribedMedication[], actual: PrescribedMedication[]) {
   return expected.length === actual.length && expected.every((row, index) =>
@@ -90,11 +90,12 @@ export default function ConsultationNotes({ visitId, initial, currentMedicineNam
             <div className="prescription-table-scroll" role="region" aria-label="Medication list" tabIndex={0}>
               <table className="prescription-table">
                 <thead><tr><th scope="col">Medication</th><th scope="col">Dose</th>
-                  <th scope="col">Route / frequency</th><th scope="col">Duration</th><th scope="col">Actions</th></tr></thead>
+                  <th scope="col">Schedule</th><th scope="col">Duration</th><th scope="col">Actions</th></tr></thead>
                 <tbody>{medications.map((medicine, index) => <tr key={index}>
                   <th scope="row">{medicine.name}{medicine.strength && <small>Strength · {medicine.strength}</small>}</th>
                   <td>{medicine.dose}</td>
                   <td>{[medicine.route, medicine.frequency].filter(Boolean).join(' · ') || '—'}
+                    {medicine.mealTiming && <small>{medicine.mealTiming === 'BEFORE_FOOD' ? 'Before food' : 'After food'}</small>}
                     {medicine.instructions && <small>{medicine.instructions}</small>}</td>
                   <td>{medicine.duration || '—'}</td>
                   <td><div className="prescription-actions">

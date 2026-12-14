@@ -162,6 +162,7 @@ export interface PrescribedMedication {
   frequency: string | null;
   duration: string | null;
   instructions: string | null;
+  mealTiming?: 'BEFORE_FOOD' | 'AFTER_FOOD' | null;
 }
 
 export interface AgentLog {

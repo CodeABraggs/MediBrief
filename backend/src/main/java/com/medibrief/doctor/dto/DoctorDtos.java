@@ -82,8 +82,11 @@ public final class DoctorDtos {
             @Size(max = 80) String route,
             @Size(max = 100) String frequency,
             @Size(max = 80) String duration,
-            @Size(max = 300) String instructions) {
+            @Size(max = 300) String instructions,
+            MealTiming mealTiming) {
     }
+
+    public enum MealTiming { BEFORE_FOOD, AFTER_FOOD }
 
     public record Consultation(String insights, String medicines, Instant savedAt, long revision,
                                List<PrescribedMedication> medications) {

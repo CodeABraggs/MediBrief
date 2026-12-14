@@ -102,6 +102,26 @@ class VisitFlowTest {
     private volatile String updateReply;
     private volatile String formatterReply;
 
+    @Test
+    void suggestsIndianBrandAndGenericNamesFromTheCatalog() throws Exception {
+        String suggestions = "/api/doctor/medication-suggestions";
+        LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM medication_catalog", Integer.class))
+                .isGreaterThanOrEqualTo(400);
+        mockMvc.perform(get(suggestions).param("q", " DOLO 650 ").header("Authorization", doctor.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value("Dolo 650"));
+        mockMvc.perform(get(suggestions).param("q", "pan d").header("Authorization", doctor.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value("Pan-D"));
+        mockMvc.perform(get(suggestions).param("q", "metfor").header("Authorization", doctor.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0]").value("Metformin"));
+        mockMvc.perform(get(suggestions).param("q", "d").header("Authorization", doctor.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(get(suggestions).param("q", "dolo").header("Authorization", patient.bearer()))
+                .andExpect(status().isForbidden());
+    }
+
     @BeforeEach
     void setUp() {
         followUpReplies.clear();
@@ -336,7 +356,9 @@ class VisitFlowTest {
         String structuredNote = """
                 {"revision":%d,"insights":"Reviewed attached report.","medicines":"Doctor-entered instructions",
                  "medications":[{"name":"Sample medication","strength":"10 mg","dose":"1 tablet","route":"Oral",
-                                 "frequency":"Once daily","duration":"5 days","instructions":"Documented instructions"}]}
+                                 "frequency":"1-0-1","duration":"5 days","instructions":"Documented instructions",
+                                 "mealTiming":"AFTER_FOOD"},
+                                {"name":"Another medication","dose":"1 tablet","frequency":"Once weekly"}]}
                 """.formatted(consultationRevision);
         mockMvc.perform(put(consultationUrl).header("Authorization", doctor.bearer())
                         .contentType(MediaType.APPLICATION_JSON).content(structuredNote.replace("1 tablet", " ")))
@@ -350,12 +372,17 @@ class VisitFlowTest {
         // A client using the existing note payload can update its text without dropping structured entries.
         mockMvc.perform(put(consultationUrl).header("Authorization", doctor.bearer())
                         .contentType(MediaType.APPLICATION_JSON).content(note))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.medications.length()").value(1));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.medications.length()").value(2));
         mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
                 .andExpect(jsonPath("$.consultation.insights").value("Reviewed attached report."))
                 .andExpect(jsonPath("$.consultation.medicines").value("Doctor-entered instructions"))
                 .andExpect(jsonPath("$.consultation.medications[0].strength").value("10 mg"))
-                .andExpect(jsonPath("$.consultation.medications[0].duration").value("5 days"));
+                .andExpect(jsonPath("$.consultation.medications[0].duration").value("5 days"))
+                .andExpect(jsonPath("$.consultation.medications[0].frequency").value("1-0-1"))
+                .andExpect(jsonPath("$.consultation.medications[0].mealTiming").value("AFTER_FOOD"))
+                .andExpect(jsonPath("$.consultation.medications[0].instructions").value("Documented instructions"))
+                .andExpect(jsonPath("$.consultation.medications[1].frequency").value("Once weekly"))
+                .andExpect(jsonPath("$.consultation.medications[1].mealTiming").doesNotExist());
         assertThat(json(mockMvc.perform(get(summaryUrl).header("Authorization", patient.bearer())))).isEqualTo(patientSummary);
         mockMvc.perform(get("/api/doctor/visits/" + visitId + "/agent-logs").header("Authorization", doctor.bearer()))
                 .andExpect(status().isOk())

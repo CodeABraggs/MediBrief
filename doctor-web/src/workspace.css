@@ -333,8 +333,20 @@ label.queue-verification {
 .medication-dialog-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 15px 18px; }
 .medication-dialog-fields label { position: relative; color: var(--text); font-size: .83rem; font-weight: 650; }
 .medication-dialog-fields :is(input, textarea) { width: 100%; min-height: 38px; font-weight: 400; }
-.medication-name, .medication-instructions { grid-column: 1 / -1; }
+.medication-name, .medication-choice, .medication-instructions { grid-column: 1 / -1; }
 .medication-name { position: relative; display: grid; gap: 4px; }
+.medication-choice { min-width: 0; margin: 0; padding: 0; border: 0; }
+.medication-choice legend { margin-bottom: 5px; padding: 0; font-size: .83rem; font-weight: 650; }
+.medication-choice-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.medication-choice .btn[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
+.medication-choice > input, .medication-dose-times { margin-top: 8px; }
+.medication-dose-times {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center; gap: 6px;
+}
+.medication-dose-times > span { color: var(--muted); }
+.medication-dose-times .btn { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; font-size: .77rem; }
+.medication-dose-times strong { font-size: 1.08rem; }
 .field-optional { position: absolute; top: 0; right: 0; font-size: .7rem; font-weight: 500; color: var(--muted); }
 .medication-options {
   position: absolute; z-index: 2; inset: calc(100% + 3px) 0 auto; margin: 0; padding: 4px; list-style: none;

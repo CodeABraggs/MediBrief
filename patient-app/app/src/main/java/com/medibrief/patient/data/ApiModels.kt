@@ -84,7 +84,11 @@ data class PreviousIntake(val visitId: Long, val createdAt: String, val descript
 }
 
 @Serializable
-data class VisitSummary(val sections: List<SummarySection>, val warnings: List<String>)
+data class VisitSummary(
+    val sections: List<SummarySection>,
+    val warnings: List<String>,
+    val briefing: ClinicalBrief? = null,
+)
 
 @Serializable
 data class SummarySection(val title: String, val body: String)
