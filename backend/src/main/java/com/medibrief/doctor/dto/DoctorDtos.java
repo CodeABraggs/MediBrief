@@ -11,7 +11,10 @@ import com.medibrief.user.PatientHealthHistory.Version;
 import com.medibrief.visit.VisitStatus;
 import com.medibrief.visit.dto.VisitSummary;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 /** The JSON shapes used by the doctor website, kept together in one file. */
@@ -72,10 +75,23 @@ public final class DoctorDtos {
             List<ReportDetailDto> reports) {
     }
 
-    public record Consultation(String insights, String medicines, Instant savedAt) {
+    public record PrescribedMedication(
+            @NotBlank @Size(max = 180) String name,
+            @Size(max = 80) String strength,
+            @NotBlank @Size(max = 120) String dose,
+            @Size(max = 80) String route,
+            @Size(max = 100) String frequency,
+            @Size(max = 80) String duration,
+            @Size(max = 300) String instructions) {
     }
 
-    public record ConsultationInput(@Size(max = 8000) String insights, @Size(max = 8000) String medicines) {
+    public record Consultation(String insights, String medicines, Instant savedAt, long revision,
+                               List<PrescribedMedication> medications) {
+    }
+
+    public record ConsultationInput(@Size(max = 8000) String insights, @Size(max = 8000) String medicines,
+                                    @Size(max = 30) List<@NotNull @Valid PrescribedMedication> medications,
+                                    @PositiveOrZero Long revision) {
     }
 
     public record AgentLogDto(

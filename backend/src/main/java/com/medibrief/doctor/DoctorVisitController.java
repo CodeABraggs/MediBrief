@@ -37,9 +37,11 @@ import jakarta.validation.Valid;
 public class DoctorVisitController {
 
     private final DoctorVisitService doctorVisitService;
+    private final MedicationDirectory medicationDirectory;
 
-    public DoctorVisitController(DoctorVisitService doctorVisitService) {
+    public DoctorVisitController(DoctorVisitService doctorVisitService, MedicationDirectory medicationDirectory) {
         this.doctorVisitService = doctorVisitService;
+        this.medicationDirectory = medicationDirectory;
     }
 
     /** e.g. /api/doctor/visits?status=READY&date=2026-11-08 (both optional) */
@@ -60,6 +62,11 @@ public class DoctorVisitController {
     public Consultation saveConsultation(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                          @Valid @RequestBody ConsultationInput input) {
         return doctorVisitService.saveConsultation(user.id(), id, input);
+    }
+
+    @GetMapping("/medication-suggestions")
+    public List<String> medicationSuggestions(@RequestParam String q) {
+        return medicationDirectory.suggest(q);
     }
 
     @PostMapping("/visits/{id}/retry")

@@ -1,0 +1,205 @@
+
+.clinical-brief {
+  --brief-pad: clamp(12px, 2.3vw, 26px);
+  min-width: 0;
+  background: var(--surface-2);
+  border-radius: 0 0 var(--radius) var(--radius);
+  color: var(--text);
+  container-type: inline-size;
+}
+.document-body:has(> .clinical-brief) { padding: 0; gap: 0; }
+
+.brief-header {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 18px;
+  padding: 15px var(--brief-pad); background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.brief-header h2 { display: flex; align-items: center; gap: 10px; font-size: 1.14rem; }
+.brief-document-icon {
+  display: grid; place-items: center; width: 34px; height: 34px; color: var(--muted);
+  background: var(--surface-2); border-radius: 10px;
+}
+.brief-document-icon svg { width: 17px; }
+.brief-verification {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px;
+  background: var(--wait-soft); color: var(--wait); font-size: .74rem; font-weight: 620;
+}
+.brief-verification svg { width: 14px; height: 14px; flex: none; }
+
+.brief-toolbar {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
+  padding: 4px var(--brief-pad); background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.brief-toolbar nav { display: flex; gap: 3px; flex: 1; min-width: 0; overflow-x: auto; padding: 3px; }
+.brief-toolbar button, .brief-report-id button, .brief-more {
+  display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 7px;
+  background: none; color: var(--primary); font: inherit; font-size: .77rem;
+  font-weight: 650; cursor: pointer; padding: 5px 8px; white-space: nowrap;
+}
+.brief-toolbar nav button { color: var(--muted); }
+.brief-toolbar button:hover, .brief-report-id button:hover, .brief-more:hover { background: var(--surface-2); color: var(--primary); }
+.brief-toolbar button svg, .brief-report-id button svg { width: 14px; height: 14px; flex: none; }
+.brief-toolbar .brief-sources { flex: none; border: 1px solid var(--border); }
+.brief-toolbar .brief-sources[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary-border); }
+
+.brief-layout { display: grid; padding: var(--brief-pad); grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.brief-section {
+  scroll-margin-top: 56px; border: 1px solid var(--border); border-radius: 12px;
+  min-width: 0; background: var(--surface); overflow-wrap: anywhere;
+}
+.brief-section > summary { list-style: none; padding: 10px 13px; color: var(--text); border-radius: 11px; }
+.brief-section > summary::-webkit-details-marker { display: none; }
+.brief-section > summary:hover { background: var(--surface-2); }
+.brief-section h3 { display: flex; gap: 9px; align-items: center; font-size: .94rem; }
+.brief-section-icon {
+  display: grid; place-items: center; width: 29px; height: 29px; border-radius: 8px;
+  color: var(--muted); background: var(--surface-2); flex: none;
+}
+.brief-section h3 svg { width: 16px; height: 16px; }
+.brief-chevron { margin-left: auto; color: var(--muted); transition: transform .16s ease; flex: none; }
+.brief-section-count {
+  margin-left: auto; padding: 2px 6px; border-radius: 6px; white-space: nowrap;
+  color: var(--wait); background: var(--wait-soft); font-size: .7rem; font-weight: 650;
+}
+.brief-section-count + .brief-chevron { margin-left: 0; }
+.brief-section[open] .brief-chevron { transform: rotate(90deg); }
+.brief-section > .brief-section-content { padding: 0 13px 12px; }
+.brief-legacy { grid-template-columns: minmax(0, 1fr); }
+.brief-legacy .alert { margin: 0; }
+.brief-legacy .markdown { font-size: .88rem; }
+.brief-legacy .markdown table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.brief-legacy .markdown :is(th, td) { padding: 5px 8px; border: 1px solid var(--border); }
+.brief-legacy .markdown th { text-align: left; background: var(--surface-2); }
+
+.brief-section-problem {
+  border-left: 2px solid var(--primary);
+}
+.brief-section-problem .brief-section-icon { background: var(--primary-soft); color: var(--primary); }
+.brief-section-problem > .brief-section-content { padding: 1px 14px 15px; }
+.brief-problem-content { display: flex; gap: 12px 22px; align-items: center; flex-wrap: wrap; justify-content: space-between; padding-inline: 3px; }
+.brief-complaint-block { flex: 1 1 15rem; min-width: 0; }
+.brief-complaint {
+  margin: 0; font-size: clamp(1.65rem, 4.8cqw, 2.65rem);
+  font-weight: 735; letter-spacing: -.045em; line-height: 1.1;
+}
+.brief-qualifiers { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.brief-qualifiers > div {
+  display: grid; align-content: start; gap: 1px; padding: 5px 9px; border-radius: 8px;
+  background: var(--surface-2); border: 1px solid var(--border); max-width: 100%;
+}
+.brief-qualifiers dt { color: var(--muted); font-size: .71rem; }
+.brief-qualifiers dd { margin: 0; font-size: .84rem; font-weight: 680; }
+.brief-qualifiers .brief-verify { background: var(--wait-soft); border-color: var(--wait-border); }
+
+.brief-review {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 13px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 7px 10px;
+}
+.brief-review-title, .brief-review-links, .brief-review-links button { display: flex; align-items: center; gap: 7px; }
+.brief-review-title svg { color: var(--wait); }
+.brief-review-title h3 { font-size: .84rem; }
+.brief-review-title svg, .brief-review-links svg { width: 15px; height: 15px; flex: none; }
+.brief-review-links { gap: 5px; flex-wrap: wrap; }
+.brief-review-links button {
+  padding: 4px 5px 4px 7px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font: inherit; font-size: .74rem; font-weight: 620; cursor: pointer;
+}
+.brief-review-links button:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.brief-review-number {
+  display: grid; min-width: 17px; place-items: center; background: var(--wait-soft); color: var(--wait); border-radius: 4px;
+  padding-inline: 3px; font-variant-numeric: tabular-nums;
+}
+.clinical-brief [data-brief-review], .response-section[id], .consultation-questions [id^="response-answer-"] {
+  scroll-margin-block: 70px 12px;
+}
+.clinical-brief [data-brief-review]:focus, :where(.response-section, .consultation-questions > div)[id]:focus {
+  outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px;
+}
+.response-original > :is(blockquote, p) { padding: 0 12px 10px; white-space: pre-wrap; }
+
+.brief-facts { margin: 0; display: grid; }
+.brief-facts > div {
+  display: grid; grid-template-columns: minmax(0, 37fr) minmax(0, 63fr); gap: 4px 10px; align-items: baseline;
+  padding: 6px; font-size: .83rem; border-radius: 6px;
+}
+.brief-facts > div:nth-child(odd) { background: var(--surface-2); }
+.brief-facts > div.brief-fact-review { background: var(--wait-soft); }
+.brief-facts dt { color: var(--muted); }
+.brief-facts dd { margin: 0; font-weight: 645; }
+.brief-source { display: block; color: var(--muted); font-size: .72rem; font-weight: 500; }
+.brief-evidence {
+  margin-top: 3px; border-color: transparent; border-radius: 7px;
+  color: var(--text); background: transparent; font-size: .76rem; font-weight: 500;
+}
+.brief-evidence > summary { display: flex; gap: 4px; align-items: center; padding: 2px 0; color: var(--primary); }
+.brief-evidence > summary::-webkit-details-marker { display: none; }
+.brief-evidence > summary:hover { text-decoration: underline; }
+.brief-evidence svg { width: 12px; height: 12px; flex: none; }
+.brief-evidence[open] > ul {
+  margin: 2px 0 0; padding: 5px 8px; list-style: none; border: 1px solid var(--border);
+  border-radius: 7px; background: var(--surface-2);
+}
+.brief-evidence li + li { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+.brief-evidence :is(a, button) {
+  display: inline-flex; gap: 4px; align-items: center; padding: 0; border: 0; text-align: left;
+  background: none; color: var(--primary); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer;
+}
+.brief-evidence blockquote {
+  margin: 3px 0 1px; padding-left: 7px; border-left: 2px solid var(--border-strong); font-weight: 450; white-space: pre-wrap;
+}
+.brief-verify { color: var(--wait); font-weight: 650; }
+.brief-verify svg { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
+.brief-section-medication .brief-table, .brief-report .brief-table { table-layout: fixed; }
+.brief-section-medication .brief-table thead, .brief-results thead { background: var(--surface-2); }
+.brief-section-medication .brief-table :is(th, td), .brief-report .brief-table :is(th, td) { padding: 6px 8px; }
+.brief-section-medication .brief-table th:first-child { width: 45%; }
+.brief-medication-details { display: grid; gap: 2px; margin: 3px 0 0; color: var(--muted); font-size: .73rem; font-weight: 500; }
+.brief-medication-details dt, .brief-medication-details dd { display: inline; }
+.brief-medication-details dt::after { content: ':'; }
+.brief-medication-details dd { margin-left: 4px; font-weight: 620; color: inherit; }
+.brief-medication + .brief-facts { margin-top: 8px; }
+
+.brief-report { border: 1px solid var(--border); border-radius: 9px; }
+.brief-report + .brief-report { margin-top: 8px; }
+.brief-report-id {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 10px;
+  padding: 8px 10px; border-radius: 8px 8px 0 0; border-bottom: 1px solid var(--border);
+  background: var(--surface); font-size: .86rem;
+}
+.brief-report-heading { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.brief-report-heading > svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--muted); }
+.brief-report-heading small { display: block; color: var(--muted); font-size: .74rem; }
+.brief-report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; }
+.brief-report-confidence { font-size: .7rem; color: var(--muted); }
+.brief-report .brief-results th:first-child { width: 34%; }
+.brief-report .brief-results th:last-child { width: 19%; }
+.brief-results td { font-variant-numeric: tabular-nums; }
+.brief-results tbody tr:nth-child(even) { background: var(--surface-2); }
+.brief-measured { color: var(--text); font-weight: 680; }
+.brief-reference { color: var(--muted); }
+.brief-flag {
+  display: inline-block; border-radius: 5px; padding: 1px 5px;
+  color: var(--wait); background: var(--wait-soft); font-size: .74rem; font-weight: 670;
+}
+.brief-more { margin: 3px 6px; }
+.brief-empty { margin: 0; padding: 5px 6px; color: var(--muted); font-size: .83rem; }
+.brief-finding, .brief-report-warning { padding: 7px 10px; margin: 0; font-size: .82rem; }
+.brief-finding p { margin: 2px 0 0; white-space: pre-line; }
+.brief-report-warning { display: flex; align-items: flex-start; gap: 6px; color: var(--wait); background: var(--wait-soft); }
+.brief-report-warning svg { flex: none; width: 14px; height: 14px; margin-top: 3px; }
+
+@container (min-width: 780px) {
+  .brief-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brief-layout.brief-legacy { grid-template-columns: minmax(0, 1fr); }
+  .brief-section-problem, .brief-section-reports, .brief-section-history, .brief-review { grid-column: 1 / -1; }
+  .brief-section-history .brief-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 14px; }
+}
+@container (max-width: 500px) {
+  .brief-toolbar nav { flex-wrap: wrap; overflow: visible; }
+  .brief-toolbar nav button svg { display: none; }
+  .brief-toolbar { gap: 3px; padding-inline: 8px; }
+  .brief-toolbar button { padding-inline: 6px; }
+  .brief-section-medication .brief-table :is(th, td), .brief-report .brief-table :is(th, td) { padding: 5px 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brief-chevron { transition: none; }
+}

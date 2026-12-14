@@ -12,6 +12,6 @@ const LABELS: Record<VisitStatus, string> = {
 };
 
 export default function StatusBadge({ status }: { status: VisitStatus }) {
-  const tone = status === 'READY' ? 'ok' : status === 'FAILED' ? 'bad' : 'wait';
+  const tone = status === 'READY' ? 'ok' : status === 'FAILED' ? 'bad' : 'neutral';
   return <span className={`badge badge-${tone}`}>{LABELS[status]}</span>;
 }

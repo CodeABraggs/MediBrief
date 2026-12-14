@@ -112,12 +112,56 @@ export interface VisitDetail {
 export interface VisitSummary {
   sections: { title: string; body: string }[];
   warnings: string[];
+  briefing?: ClinicalBrief | null;
+}
+
+export interface BriefFact {
+  label: string;
+  value: string;
+  source: string | null;
+  verify: boolean;
+  evidence?: BriefEvidence[] | null;
+}
+
+export interface BriefEvidence {
+  ref: string;
+  quote?: string | null;
+}
+
+export interface ClinicalBrief {
+  mainProblem: { title: string | null; details: BriefFact[]; evidence?: BriefEvidence[] | null };
+  symptoms: BriefFact[];
+  currentMedication: {
+    items: {
+      name: string; frequency: string | null; duration: string | null; details: BriefFact[];
+      source: string | null; evidence?: BriefEvidence[] | null;
+    }[];
+    notes: BriefFact[];
+  };
+  labReports: {
+    reportId: number; name: string; date: string | null; finding: string | null; warning: string | null;
+    reportType?: string | null; labName?: string | null; extractionConfidence?: string | null;
+    results: { test: string; current: string; range: string | null; flag: 'high' | 'low' | 'abnormal' | null }[];
+  }[];
+  healthHistory: BriefFact[];
 }
 
 export interface Consultation {
   insights: string | null;
   medicines: string | null;
   savedAt: string;
+  revision?: number;
+  medications?: PrescribedMedication[] | null;
+}
+
+export interface PrescribedMedication {
+  name: string;
+  strength: string | null;
+  dose: string;
+  route: string | null;
+  frequency: string | null;
+  duration: string | null;
+  instructions: string | null;
 }
 
 export interface AgentLog {

@@ -103,7 +103,7 @@ ai:
     formatter:
       provider: groq
       model: ${AI_FORMATTER_MODEL:openai/gpt-oss-120b}
-      max-output-tokens: 1500
+      max-output-tokens: ${AI_FORMATTER_MAX_OUTPUT_TOKENS:2400}
       reasoning-effort: low
 
   # On HTTP 429/5xx: wait for retry-after if given, else 2 s, 4 s, 8 s; then give up.

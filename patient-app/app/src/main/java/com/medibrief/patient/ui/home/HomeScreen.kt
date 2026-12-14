@@ -1,5 +1,6 @@
 package com.medibrief.patient.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -19,7 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.medibrief.patient.data.AppException
 import com.medibrief.patient.data.GuidedVisitDraft
@@ -27,6 +30,7 @@ import com.medibrief.patient.data.Repository
 import com.medibrief.patient.data.Visit
 import com.medibrief.patient.ui.components.BigButton
 import com.medibrief.patient.ui.components.ErrorMessage
+import com.medibrief.patient.ui.components.PatientBanner
 import com.medibrief.patient.ui.components.ScreenScaffold
 import com.medibrief.patient.ui.components.SecondaryText
 import com.medibrief.patient.ui.visit.visitDate
@@ -76,9 +80,10 @@ fun HomeScreen(
         }
     }
 
-    ScreenScaffold(title = "MediBrief") {
-        Text("Hello, $name", style = MaterialTheme.typography.headlineMedium)
-        if (local == null) BigButton("Start a new visit", enabled = loadedLocal && !discarding, onClick = onNewVisit)
+    ScreenScaffold(title = "MediBrief", actions = { TextButton(onClick = onLogout) { Text("Log out") } }) {
+        PatientBanner("Hello, $name") {
+            if (local == null) BigButton("Start a new visit", enabled = loadedLocal && !discarding, onClick = onNewVisit)
+        }
         if (local != null || online.isNotEmpty()) {
             Text("Visit drafts", style = MaterialTheme.typography.titleLarge)
             local?.let { draft ->
@@ -96,10 +101,11 @@ fun HomeScreen(
             ErrorMessage(it)
             TextButton(enabled = !discarding, onClick = { reload++ }) { Text("Refresh drafts") }
         }
-        PortalLink("My visits", "Visit history and summaries", onVisits)
-        PortalLink("My reports", "Lab reports and documents", onReports)
-        PortalLink("Health profile", "Medical and family history", onHealthProfile)
-        TextButton(onClick = onLogout) { Text("Log out") }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PortalLink("My visits", "Visit history and summaries", onVisits)
+            PortalLink("My reports", "Lab reports and documents", onReports)
+            PortalLink("Health profile", "Medical and family history", onHealthProfile)
+        }
     }
 
     discard?.let { target ->
@@ -170,10 +176,16 @@ private fun onlineDraftStage(visit: Visit) = when {
 @Composable
 private fun PortalLink(title: String, detail: String, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            SecondaryText(detail)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            }
+            Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clearAndSetSemantics {})
         }
     }
 }

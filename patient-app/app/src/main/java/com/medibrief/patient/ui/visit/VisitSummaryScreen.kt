@@ -1,5 +1,6 @@
 package com.medibrief.patient.ui.visit
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +28,7 @@ import com.medibrief.patient.data.AppException
 import com.medibrief.patient.data.Repository
 import com.medibrief.patient.data.VisitSummary
 import com.medibrief.patient.ui.components.ErrorMessage
+import com.medibrief.patient.ui.components.InfoCard
 import com.medibrief.patient.ui.components.ScreenScaffold
 import com.medibrief.patient.ui.components.SecondaryText
 import com.medibrief.patient.ui.components.Waiting
@@ -53,9 +57,9 @@ fun VisitSummaryScreen(repository: Repository, visitId: Long, onBack: () -> Unit
             }
             result == null -> Waiting("Loading your summary…")
             else -> {
-                SecondaryText("AI-generated summary shared with your doctor.")
+                InfoCard("AI-generated summary shared with your doctor.")
                 if (result.warnings.isNotEmpty()) {
-                    SummaryCard("Values to verify", result.warnings.joinToString("\n") { "- $it" })
+                    SummaryCard("Details to verify", result.warnings.joinToString("\n") { "- $it" }, warning = true)
                 }
                 if (result.sections.isEmpty()) SecondaryText("No summary sections are available.")
                 result.sections.forEach { section -> SummaryCard(section.title, section.body) }
@@ -69,10 +73,17 @@ private val listItem = Regex("""^[-*•]\s+""")
 private val heading = Regex("""^#{1,6}\s+""")
 
 @Composable
-private fun SummaryCard(title: String, body: String) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+private fun SummaryCard(title: String, body: String, warning: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = if (warning) colors.errorContainer else colors.surface),
+    ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleMedium,
+                color = if (warning) colors.onErrorContainer else colors.primary,
+                modifier = Modifier.semantics { heading() })
             body.lineSequence().map(String::trim).filter(String::isNotBlank).forEach { line ->
                 val text = line.replaceFirst(listItem, "• ").replaceFirst(heading, "")
                 Text(buildAnnotatedString {

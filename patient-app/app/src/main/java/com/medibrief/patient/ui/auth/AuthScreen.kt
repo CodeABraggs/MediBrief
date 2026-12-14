@@ -27,6 +27,7 @@ import com.medibrief.patient.data.RegisterPatientRequest
 import com.medibrief.patient.data.Repository
 import com.medibrief.patient.ui.components.BigButton
 import com.medibrief.patient.ui.components.ErrorMessage
+import com.medibrief.patient.ui.components.PatientBanner
 import com.medibrief.patient.ui.components.ScreenScaffold
 import com.medibrief.patient.ui.components.SecondaryText
 import kotlinx.coroutines.launch
@@ -85,8 +86,8 @@ fun AuthScreen(repository: Repository) {
     val vm: AuthViewModel = viewModel { AuthViewModel(repository) }
 
     ScreenScaffold(title = "MediBrief") {
-        Text("Before your doctor visit", style = MaterialTheme.typography.headlineSmall)
-        SecondaryText("Tell us your problem and share your reports. Your doctor will read it before seeing you.")
+        PatientBanner("Before your doctor visit",
+            "Describe your symptoms and share reports for your doctor to review.")
 
         PrimaryTabRow(selectedTabIndex = if (vm.registering) 1 else 0) {
             Tab(selected = !vm.registering, onClick = { vm.registering = false }, text = { Text("Log in") })

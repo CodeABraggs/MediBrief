@@ -3,6 +3,7 @@ package com.medibrief.ai;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,7 +43,7 @@ public class AgentCall {
 
     private static final Pattern CODE_FENCE = Pattern.compile("^```[a-zA-Z]*\\s*(.*?)\\s*```$", Pattern.DOTALL);
     private static final String JSON_CORRECTION =
-            "Your previous reply was not valid JSON. Return valid JSON only, exactly matching the schema "
+            "Your previous reply was unreadable or did not match the schema. Return valid JSON only, exactly matching the schema "
                     + "in the instructions. No other text.";
 
     /** What to run: which agent, its client and settings, the prompt, and what it belongs to. */
@@ -75,6 +76,7 @@ public class AgentCall {
         // and an unknown enum value becomes null (the agent code then applies a default).
         this.json = JsonMapper.builder()
                 .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                 .enable(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
                 .enable(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
                 .build();
@@ -87,6 +89,15 @@ public class AgentCall {
     /** A step with a fallback can switch providers instead of waiting for HTTP backoff. */
     public <T> T run(Request req, Class<T> outputType, Function<T, String> reasoningOf,
                      boolean retryProviderFailures) {
+        return run(req, outputType, reasoningOf, retryProviderFailures, value -> true);
+    }
+
+    public <T> T run(Request req, Class<T> outputType, Function<T, String> reasoningOf, Predicate<T> valid) {
+        return run(req, outputType, reasoningOf, true, valid);
+    }
+
+    private <T> T run(Request req, Class<T> outputType, Function<T, String> reasoningOf,
+                      boolean retryProviderFailures, Predicate<T> valid) {
         long start = System.currentTimeMillis();
         String logInput = "[prompt: prompts/" + req.promptFile() + "]\n" + req.userText()
                 + (req.media().isEmpty() ? "" : "\n[" + req.media().size() + " image(s) attached]");
@@ -100,7 +111,7 @@ public class AgentCall {
             Reply first = send(req, messages, retryProviderFailures);
             replies.add(first);
             T value = tryParse(first.text(), outputType);
-            if (value == null) {
+            if (value == null || !valid.test(value)) {
                 // A blank JSON-mode reply has nothing to feed back. Resend the original media and input.
                 if (first.text() == null || first.text().isBlank()) {
                     messages.set(1, UserMessage.builder().text(req.userText() + "\n\n" + JSON_CORRECTION)
@@ -113,7 +124,7 @@ public class AgentCall {
                 replies.add(second);
                 value = tryParse(second.text(), outputType);
             }
-            if (value == null) {
+            if (value == null || !valid.test(value)) {
                 Reply last = replies.get(replies.size() - 1);
                 String why = "length".equalsIgnoreCase(last.finishReason())
                         ? " (the answer was cut off: max-output-tokens may be too low)" : "";
@@ -187,7 +198,7 @@ public class AgentCall {
         }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < replies.size(); i++) {
-            sb.append(i == 0 ? "FIRST ANSWER (not valid JSON):\n" : "\n\nAFTER CORRECTION:\n").append(replies.get(i).text());
+            sb.append(i == 0 ? "FIRST ANSWER (unreadable or invalid):\n" : "\n\nAFTER CORRECTION:\n").append(replies.get(i).text());
         }
         return sb.toString();
     }

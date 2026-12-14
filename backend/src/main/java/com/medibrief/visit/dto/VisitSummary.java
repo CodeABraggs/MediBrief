@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /** Shared presentation of the stored final summary for both clients. */
-public record VisitSummary(List<Section> sections, List<String> warnings) {
+public record VisitSummary(List<Section> sections, List<String> warnings, ClinicalBrief briefing) {
     private static final Pattern HEADING = Pattern.compile("^ {0,3}(#{1,6})\\s+(.+?)\\s*#*\\s*$");
     private static final Pattern LEGACY_HEADING = Pattern.compile("^(?:\\d+[.)]\\s+(.+?)|\\*\\*(.+?)\\*\\*)\\s*:?$");
     private static final Pattern LEGACY_LABEL = Pattern.compile("(?i)^(?:main problem|chief complaint|symptoms|history of (?:the )?present illness|history and current symptoms|current medications?|medications?|lab reports|report summary|key (?:report )?findings|health history|relevant past history|allergies|needs clarification|points to clarify)$");
@@ -19,6 +19,9 @@ public record VisitSummary(List<Section> sections, List<String> warnings) {
         if (markdown == null || markdown.isBlank()) {
             return null;
         }
+        List<String> warningLines = warnings == null || warnings.isBlank() ? List.of() : warnings.lines().toList();
+        ClinicalBrief brief = ClinicalBrief.fromStored(markdown);
+        if (brief != null) return new VisitSummary(brief.sections(), warningLines, brief);
         List<Section> sections = new ArrayList<>();
         String[] lines = markdown.split("\\R", -1);
         List<Heading> headings = headings(lines);
@@ -32,8 +35,7 @@ public record VisitSummary(List<Section> sections, List<String> warnings) {
             start = heading.line() + 1;
         }
         addSection(sections, title, lines, start, lines.length);
-        return new VisitSummary(List.copyOf(sections), warnings == null || warnings.isBlank()
-                ? List.of() : warnings.lines().toList());
+        return new VisitSummary(List.copyOf(sections), warningLines, null);
     }
 
     private static List<Heading> headings(String[] lines) {

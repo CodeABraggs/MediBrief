@@ -43,6 +43,36 @@ public record PatientContext(String fullName, Integer age, String gender, String
                 }).collect(Collectors.joining("\n\n"));
     }
 
+    String sharedHistoryForBrief() {
+        String current = clinicalHistory(knownConditions, medicalHistory, familyHistory, otherHealthInfo);
+        String versions = healthHistoryVersions.stream().map(version -> {
+            var profile = version.profile();
+            String history = clinicalHistory(profile.knownConditions(), profile.medicalHistory(),
+                    profile.familyHistory(), profile.otherHealthInfo());
+            return history.isBlank() ? "" : version.label() + "\n" + history;
+        }).filter(text -> !text.isBlank()).collect(Collectors.joining("\n\n"));
+        return Stream.of(current, versions).filter(text -> !text.isBlank()).collect(Collectors.joining("\n\n"));
+    }
+
+    String sharedHistoryEvidence() {
+        return Stream.concat(Stream.of(knownConditions, medicalHistory, familyHistory, otherHealthInfo),
+                healthHistoryVersions.stream().flatMap(version -> {
+                    var profile = version.profile();
+                    return Stream.of(profile.knownConditions(), profile.medicalHistory(), profile.familyHistory(),
+                            profile.otherHealthInfo());
+                })).filter(value -> value != null && !value.isBlank()).collect(Collectors.joining("\n"));
+    }
+
+    private static String clinicalHistory(String conditions, String history, String family, String other) {
+        return Stream.of(detail("Known conditions", conditions), detail("Medical history", history),
+                detail("Family history", family), detail("Other health information", other))
+                .filter(text -> !text.isBlank()).collect(Collectors.joining("\n"));
+    }
+
+    private static String detail(String label, String value) {
+        return value == null || value.isBlank() ? "" : label + ": " + value.strip();
+    }
+
     private static String healthDetails(String place, String conditions, String history, String family, String other) {
         return "\nPlace: " + reported(place) + "\nKnown conditions: " + reported(conditions)
                 + "\nMedical history: " + reported(history) + "\nFamily history: " + reported(family)

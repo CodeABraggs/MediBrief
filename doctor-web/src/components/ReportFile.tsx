@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 
 /**
@@ -32,15 +32,6 @@ export function useReportUrl(reportId: number | null) {
   return { url, failed };
 }
 
-export function ReportThumbnail({ id, contentType, name }: { id: number; contentType: string; name: string }) {
-  const isPdf = contentType === 'application/pdf';
-  const { url, failed } = useReportUrl(isPdf ? null : id);
-  if (isPdf) return <div className="thumb thumb-pdf">PDF</div>;
-  if (failed) return <div className="thumb thumb-empty">Not available</div>;
-  if (!url) return <div className="thumb thumb-empty">Loading…</div>;
-  return <img className="thumb" src={url} alt={name} />;
-}
-
 /** Full-size viewer shown in an overlay: images directly, PDFs in the browser's PDF viewer. */
 export function ReportViewer({
   report,
@@ -50,16 +41,26 @@ export function ReportViewer({
   onClose: () => void;
 }) {
   const { url, failed } = useReportUrl(report.id);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const opener = document.activeElement;
+    dialog.showModal();
+    closeRef.current?.focus();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
 
   return (
-    <div className="overlay" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="viewer" onClick={(e) => e.stopPropagation()}>
+    <dialog ref={dialogRef} className="document-viewer" aria-label={report.originalFilename}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="viewer">
         <div className="viewer-bar">
           <strong>{report.originalFilename}</strong>
           <div className="row gap">
@@ -68,12 +69,12 @@ export function ReportViewer({
                 Download
               </a>
             )}
-            <button className="btn" onClick={onClose}>Close</button>
+            <button ref={closeRef} className="btn" type="button" onClick={onClose}>Close</button>
           </div>
         </div>
         <div className="viewer-body">
-          {failed && <p className="muted">Could not load this file.</p>}
-          {!failed && !url && <p className="muted">Loading…</p>}
+          {failed && <p className="muted" role="alert">Could not load this file.</p>}
+          {!failed && !url && <p className="muted" role="status">Loading…</p>}
           {url && report.contentType === 'application/pdf' && (
             <iframe title={report.originalFilename} src={url} className="viewer-pdf" />
           )}
@@ -82,6 +83,6 @@ export function ReportViewer({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

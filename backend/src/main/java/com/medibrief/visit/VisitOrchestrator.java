@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -45,6 +46,7 @@ import com.medibrief.user.PatientHealthHistory.Version;
 import com.medibrief.user.PatientProfileRepository;
 import com.medibrief.user.UserRepository;
 import com.medibrief.verify.SummaryVerifier;
+import com.medibrief.visit.dto.ClinicalBrief;
 
 /**
  * Moves a visit through its statuses and calls the right agent at each step:
@@ -344,18 +346,21 @@ public class VisitOrchestrator {
             caseLog.append(visitId, CaseEntryType.UPDATED_SUMMARY, completeSummary);
         }
 
-        List<String> reportTexts = reportTexts(visitId);
         var template = templateCatalog.defaultTemplate();
         String formatted = latestAfterSubmit(visitId, CaseEntryType.FINAL_SUMMARY);
+        List<String> reportTexts = reportTexts(visitId);
         if (formatted == null) {
-            formatted = formatterAgent.run(visitId, template.content(), patient, completeSummary, reportTexts)
-                    .formattedSummary();
+            reportTexts = refreshPendingReports(visit, reportTexts);
+            formatted = formatterAgent.brief(visitId, patient, completeSummary, reportTexts,
+                            currentDescription(visitId), currentQaPairs(visitId))
+                    .withReportEvidence(BriefReportEvidence.from(reportTexts)).toStored();
             caseLog.append(visitId, CaseEntryType.FINAL_SUMMARY, formatted);
         }
 
-        List<String> warnings = verifier.verify(formatted, reportTexts);
+        ClinicalBrief brief = ClinicalBrief.fromStored(formatted);
+        List<String> warnings = brief == null ? verifier.verify(formatted, reportTexts) : brief.verificationMessages();
         visit.setWarnings(warnings.isEmpty() ? null : String.join("\n", warnings));
-        visit.setChiefComplaint(shorten(FormatterAgent.chiefComplaintOf(formatted), 300));
+        visit.setChiefComplaint(shorten(brief == null ? FormatterAgent.chiefComplaintOf(formatted) : brief.mainProblem().title(), 300));
         visit.setSummaryTemplateId(template.id());
         setStatus(visit, VisitStatus.READY);
     }
@@ -393,8 +398,29 @@ public class VisitOrchestrator {
     }
 
     private List<String> reportTexts(Long visitId) {
-        return caseLog.getEntries(visitId, CaseEntryType.REPORT_EXTRACTION).stream()
-                .map(CaseEntry::getContent).toList();
+        Map<String, String> snapshots = new LinkedHashMap<>();
+        for (CaseEntry entry : caseLog.getEntries(visitId, CaseEntryType.REPORT_EXTRACTION)) {
+            String text = entry.getContent();
+            snapshots.put(text.lines().findFirst().orElse(text), text);
+        }
+        return List.copyOf(snapshots.values());
+    }
+
+    private List<String> refreshPendingReports(Visit visit, List<String> snapshots) {
+        List<Long> pending = visit.getReportIds().stream().filter(id -> snapshots.stream().anyMatch(text ->
+                text.startsWith("Report #" + id + " (")
+                        && text.lines().skip(1).findFirst().orElse("").startsWith(
+                                "This report could not be read automatically (status: PENDING)."))).toList();
+        if (pending.isEmpty()) return snapshots;
+
+        boolean refreshed = false;
+        for (Report report : reportRepository.findAllById(pending)) {
+            if (report.getExtractionStatus() != ExtractionStatus.PENDING) {
+                caseLog.append(visit.getId(), CaseEntryType.REPORT_EXTRACTION, describeReport(report));
+                refreshed = true;
+            }
+        }
+        return refreshed ? reportTexts(visit.getId()) : snapshots;
     }
 
     /** Pairs each QUESTION with the ANSWER that follows it, as the patient first gave it. */

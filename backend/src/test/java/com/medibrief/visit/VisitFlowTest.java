@@ -113,8 +113,15 @@ class VisitFlowTest {
                 {"summary": "- Fever for 3 days [Patient]\\n- Chills at night [Answer to Q1]\\n- Haemoglobin 10.2 g/dL [Report: CBC, 2026-11-05]",
                  "reasoning": "Added the answers."}""";
         formatterReply = """
-                {"formattedSummary": "1. Chief complaint\\n- Fever for 3 days [Patient]\\n6. Key report findings\\n- Haemoglobin 10.2 g/dL [Report: CBC, 2026-11-05]\\n- Hb 12 g/dL [Report: CBC]",
-                 "reasoning": "No contradictions."}""";
+                {"briefing":{"mainProblem":{"title":"Fever","evidence":[{"ref":"description","quote":"fever"}],
+                               "details":[{"label":"Duration","value":"3 days","evidence":[{"ref":"description","quote":"for 3 days"}]}]},
+                 "symptoms":[{"label":"Night symptoms","value":"Chills","evidence":[{"ref":"answer:1","quote":"Yes, at night."}]},
+                             {"label":"Chills","value":"Timing needs confirmation","verify":true,
+                               "evidence":[{"ref":"answer:1","quote":"Yes, at night."}]}],
+                 "currentMedication":{"items":[{"name":"Paracetamol","frequency":"twice a day",
+                                                    "evidence":[{"ref":"answer:2","quote":"Paracetamol 500 mg twice a day."}]}]},
+                 "labReports":[{"reportId":987,"name":"Invented report","results":[{"test":"Hb","current":"12 g/dL"}]}]},
+                 "reasoning":"Temperature needs confirmation."}""";
 
         for (ChatModel model : List.of(summaryModel, followUpModel, formatterModel)) {
             when(model.getDefaultOptions()).thenReturn(ChatOptions.builder().build());
@@ -139,13 +146,42 @@ class VisitFlowTest {
                     : followUpReplies.remove(0));
         }
         if (system.startsWith("You are the Formatter Agent")) {
-            return FakeLlm.reply(formatterReply);
+            return FakeLlm.reply(system.contains("using the supplied template")
+                    ? "{\"formattedSummary\":\"## Main problem\\nFever\"}" : formatterReply);
         }
         throw new IllegalStateException("Unexpected prompt: " + system.substring(0, 40));
     }
 
     private static String question(String q) {
         return "{\"done\": false, \"question\": \"" + q + "\", \"reasoning\": \"Not yet known.\"}";
+    }
+
+    @Test
+    void completedExtractionReplacesPendingSnapshotInFinalBriefing() throws Exception {
+        LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
+        LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
+        String path = storageService.store("reports", patient.userId(), new byte[]{(byte) 0x89, 'P', 'N', 'G'}, "png");
+        Report report = reportRepository.save(new Report(patient.userId(), "cbc.png", "image/png", path));
+        long visitId = json(mockMvc.perform(multipart("/api/visits")
+                        .param("doctorId", doctor.userId().toString())
+                        .param("description", "I have fever for 3 days.")
+                        .param("reportIds", report.getId().toString())
+                        .header("Authorization", patient.bearer()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REVIEW"))).get("id").asLong();
+
+        report.completeExtraction(ReportType.LAB_REPORT, LocalDate.of(2026, 11, 5), CBC_TEXT, "{}", Confidence.HIGH);
+        reportRepository.save(report);
+        submitVisit(patient, visitId);
+
+        mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.briefing.labReports.length()").value(1))
+                .andExpect(jsonPath("$.summary.briefing.labReports[0].results[0].current").value("10.2 g/dL"))
+                .andExpect(jsonPath("$.summary.briefing.labReports[0].warning").doesNotExist());
+        assertThat(caseLog.getEntries(visitId, CaseEntryType.REPORT_EXTRACTION)).extracting(CaseEntry::getContent)
+                .satisfiesExactly(first -> assertThat(first).contains("status: PENDING"),
+                        second -> assertThat(second).contains("Haemoglobin: 10.2 g/dL"));
     }
 
     @Test
@@ -238,21 +274,23 @@ class VisitFlowTest {
                 .contains("A2: Paracetamol 500 mg twice a day.").doesNotContain("A2: Paracetamol 650 mg.")
                 .contains("corrected the answer to Q2 to: Paracetamol 500 mg twice a day.");
         // ...and the formatter got the complete summary from pass 2.
-        assertThat(logs.get(5).getInputText()).contains("COMPLETE SUMMARY").contains("Chills at night [Answer to Q1]");
+        assertThat(logs.get(5).getInputText()).contains("COMPLETE SUMMARY", "Chills at night [Answer to Q1]",
+                "SUBMITTED FOLLOW-UP ANSWERS", "A2: Paracetamol 500 mg twice a day.")
+                .doesNotContain("650 mg");
 
         // No more changes once the visit is ready.
         mockMvc.perform(post("/api/visits/" + visitId + "/submit").contentType(MediaType.APPLICATION_JSON)
                         .content("{}").header("Authorization", patient.bearer()))
                 .andExpect(status().isConflict());
 
-        // Doctor sees it in the queue and in detail, with the verifier warning for "Hb 12 g/dL".
+        // The generated warning stays with the symptom, and saved extraction rows supply the lab results.
         mockMvc.perform(get("/api/doctor/visits").param("status", "READY")
                         .param("date", LocalDate.now().toString())
                         .header("Authorization", doctor.bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].visitId").value(visitId))
                 .andExpect(jsonPath("$[0].submittedAt").exists())
-                .andExpect(jsonPath("$[0].chiefComplaint").value("Fever for 3 days")) // first line of the summary
+                .andExpect(jsonPath("$[0].chiefComplaint").value("Fever"))
                 .andExpect(jsonPath("$[0].hasWarnings").value(true));
 
         JsonNode doctorDetail = json(mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
@@ -260,7 +298,16 @@ class VisitFlowTest {
                 .andExpect(jsonPath("$.summaryTemplateId").value("consultation"))
                 .andExpect(jsonPath("$.finalSummary").value(org.hamcrest.Matchers.containsString("Haemoglobin 10.2")))
                 .andExpect(jsonPath("$.warnings.length()").value(1))
-                .andExpect(jsonPath("$.warnings[0]").value(org.hamcrest.Matchers.containsString("12 g/dL")))
+                .andExpect(jsonPath("$.warnings[0]").value("Chills: Timing needs confirmation"))
+                .andExpect(jsonPath("$.summary.briefing.symptoms[0].label").value("Night symptoms"))
+                .andExpect(jsonPath("$.summary.briefing.symptoms[0].evidence[0].ref").value("answer:1"))
+                .andExpect(jsonPath("$.summary.briefing.currentMedication.items[0].frequency").value("twice a day"))
+                .andExpect(jsonPath("$.summary.briefing.currentMedication.items[0].evidence[0].quote")
+                        .value("Paracetamol 500 mg twice a day."))
+                .andExpect(jsonPath("$.summary.briefing.labReports.length()").value(1))
+                .andExpect(jsonPath("$.summary.briefing.labReports[0].reportId").value(reportId))
+                .andExpect(jsonPath("$.summary.briefing.labReports[0].results[0].current").value("10.2 g/dL"))
+                .andExpect(jsonPath("$.summary.briefing.labReports[0].results[0].range").value("12.0 - 15.0"))
                 .andExpect(jsonPath("$.transcript").value("I have fever for 3 days."))
                 .andExpect(jsonPath("$.caseLog.length()").value(12))
                 .andExpect(jsonPath("$.reports[0].id").value(reportId))
@@ -268,7 +315,8 @@ class VisitFlowTest {
         String summaryUrl = "/api/visits/" + visitId + "/summary";
         JsonNode patientSummary = json(mockMvc.perform(get(summaryUrl).header("Authorization", patient.bearer()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sections[0].title").value("Chief complaint")));
+                .andExpect(jsonPath("$.sections.length()").value(5))
+                .andExpect(jsonPath("$.sections[0].title").value("Main problem")));
         assertThat(patientSummary).isEqualTo(doctorDetail.get("summary"));
         LoggedIn otherPatient = TestAuth.newPatient(mockMvc, objectMapper);
         mockMvc.perform(get(summaryUrl).header("Authorization", otherPatient.bearer())).andExpect(status().isNotFound());
@@ -281,12 +329,33 @@ class VisitFlowTest {
         mockMvc.perform(put(consultationUrl).header("Authorization", patient.bearer())
                         .contentType(MediaType.APPLICATION_JSON).content(note))
                 .andExpect(status().isForbidden());
+        long consultationRevision = json(mockMvc.perform(put(consultationUrl).header("Authorization", doctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(note))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.savedAt").exists()))
+                .get("revision").asLong();
+        String structuredNote = """
+                {"revision":%d,"insights":"Reviewed attached report.","medicines":"Doctor-entered instructions",
+                 "medications":[{"name":"Sample medication","strength":"10 mg","dose":"1 tablet","route":"Oral",
+                                 "frequency":"Once daily","duration":"5 days","instructions":"Documented instructions"}]}
+                """.formatted(consultationRevision);
+        mockMvc.perform(put(consultationUrl).header("Authorization", doctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(structuredNote.replace("1 tablet", " ")))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put(consultationUrl).header("Authorization", doctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(structuredNote))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.medications[0].dose").value("1 tablet"));
+        mockMvc.perform(put(consultationUrl).header("Authorization", doctor.bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(structuredNote))
+                .andExpect(status().isConflict());
+        // A client using the existing note payload can update its text without dropping structured entries.
         mockMvc.perform(put(consultationUrl).header("Authorization", doctor.bearer())
                         .contentType(MediaType.APPLICATION_JSON).content(note))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.savedAt").exists());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.medications.length()").value(1));
         mockMvc.perform(get("/api/doctor/visits/" + visitId).header("Authorization", doctor.bearer()))
                 .andExpect(jsonPath("$.consultation.insights").value("Reviewed attached report."))
-                .andExpect(jsonPath("$.consultation.medicines").value("Doctor-entered instructions"));
+                .andExpect(jsonPath("$.consultation.medicines").value("Doctor-entered instructions"))
+                .andExpect(jsonPath("$.consultation.medications[0].strength").value("10 mg"))
+                .andExpect(jsonPath("$.consultation.medications[0].duration").value("5 days"));
         assertThat(json(mockMvc.perform(get(summaryUrl).header("Authorization", patient.bearer())))).isEqualTo(patientSummary);
         mockMvc.perform(get("/api/doctor/visits/" + visitId + "/agent-logs").header("Authorization", doctor.bearer()))
                 .andExpect(status().isOk())
@@ -634,7 +703,7 @@ class VisitFlowTest {
         LoggedIn patient = TestAuth.newPatient(mockMvc, objectMapper);
         LoggedIn doctor = TestAuth.newDoctor(mockMvc, objectMapper);
         long visitId = createTypedVisit(patient, doctor); // agent says done at once -> REVIEW
-        formatterReply = "not json";
+        formatterReply = "{\"briefing\":{}}";
 
         mockMvc.perform(post("/api/visits/" + visitId + "/submit").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"description\": \"I have fever for 5 days, not 3.\"}")
@@ -647,7 +716,8 @@ class VisitFlowTest {
 
         // Try again only re-runs the formatter: the complete summary is kept, nothing is asked again.
         formatterReply = """
-                {"formattedSummary": "## Chief complaint\\n- Fever for 5 days [Patient, corrected]", "reasoning": "ok"}""";
+                {"briefing":{"mainProblem":{"title":"Fever","evidence":[{"ref":"description","quote":"fever"}],
+                    "details":[{"label":"Duration","value":"5 days","evidence":[{"ref":"description","quote":"for 5 days"}]}]}}}""";
         mockMvc.perform(post("/api/doctor/visits/" + visitId + "/retry").header("Authorization", doctor.bearer()))
                 .andExpect(jsonPath("$.status").value("READY"));
         assertThat(caseLog.getEntries(visitId, CaseEntryType.UPDATED_SUMMARY)).hasSize(1);

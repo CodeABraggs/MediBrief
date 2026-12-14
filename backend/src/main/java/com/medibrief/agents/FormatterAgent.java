@@ -3,6 +3,7 @@ package com.medibrief.agents;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -11,26 +12,23 @@ import org.springframework.stereotype.Service;
 import com.medibrief.ai.AgentCall;
 import com.medibrief.ai.PromptLoader;
 import com.medibrief.config.AiProperties;
+import com.medibrief.visit.dto.ClinicalBrief;
 
 /**
- * FORMATTER AGENT (Groq, openai/gpt-oss-120b by default). The last step.
- *
- * Input:  the doctor's summary template, patient profile, the COMPLETE SUMMARY from the
- *         Summary Agent's second pass, and the RAW report extractions.
- * Output: the final summary in exactly the doctor's format.
- *
- * This is the only place where the doctor's structure is created. Lab values are taken
- * from the raw extractions (not the summary), and SummaryVerifier checks them afterwards.
+ * Produces the grounded clinical briefing for a visit and supports legacy template previews.
  */
 @Service
 public class FormatterAgent {
 
     public static final String NAME = "FormatterAgent";
     private static final String PROMPT = "formatter-agent.md";
+    private static final Pattern REPORT_HEADER = Pattern.compile("^Report #(\\d+) \\(file: [^\\r\\n]*\\)\\R");
 
     /** The JSON the model must return. */
     public record FormatterResult(String formattedSummary, String reasoning) {
     }
+
+    public record BriefResult(ClinicalBrief briefing, String reasoning) {}
 
     private final AgentCall agentCall;
     private final ChatClient client;
@@ -70,6 +68,62 @@ public class FormatterAgent {
             throw new IllegalStateException(NAME + " returned an empty summary");
         }
         return result;
+    }
+
+    public ClinicalBrief brief(Long visitId, PatientContext patient, String completeSummary, List<String> reportTexts,
+                               String description, List<QaPair> answers) {
+        String profile = patient.sharedHistoryForBrief();
+        String input = """
+                PATIENT PROFILE [profile] (shared history):
+                %s
+
+                SUBMITTED DESCRIPTION [description]:
+                %s
+
+                SUBMITTED FOLLOW-UP ANSWERS [answer:N] (use only the answer as the quote):
+                %s
+
+                DOCUMENT EXTRACTIONS [report:ID] (use the numeric Report # identifier):
+                %s
+
+                COMPLETE SUMMARY (working notes for context only; do not cite):
+                %s
+                """.formatted(profile, description, QaPair.toPromptText(answers),
+                SummaryAgent.formatReports(reportTexts), completeSummary);
+
+        BriefResult result = agentCall.run(new AgentCall.Request(NAME, settings, client, "clinical-brief.md",
+                        prompts.load("clinical-brief"), input, List.of(), visitId, null),
+                BriefResult.class, BriefResult::reasoning, reply -> {
+                    ClinicalBrief brief = reply.briefing();
+                    return brief != null && (brief.mainProblem() != null || brief.symptoms() != null
+                            || brief.currentMedication() != null || brief.healthHistory() != null);
+                });
+        Map<String, String> questions = new LinkedHashMap<>();
+        for (int index = 0; index < answers.size(); index++) {
+            questions.put("answer:" + (index + 1), answers.get(index).question());
+        }
+        return new BriefGrounding(briefSources(patient.sharedHistoryEvidence(), description, answers, reportTexts),
+                questions).apply(result.briefing());
+    }
+
+    private static Map<String, String> briefSources(String profile, String description, List<QaPair> answers,
+                                                    List<String> reportTexts) {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("profile", profile);
+        sources.put("description", description);
+        for (int index = 0; index < answers.size(); index++) {
+            sources.put("answer:" + (index + 1), answers.get(index).answer());
+        }
+        for (String report : reportTexts) {
+            var header = REPORT_HEADER.matcher(report);
+            if (header.find()) {
+                String body = report.substring(header.end());
+                if (!body.startsWith("This report could not be read automatically (status:")) {
+                    sources.put("report:" + header.group(1), body);
+                }
+            }
+        }
+        return sources;
     }
 
     /**

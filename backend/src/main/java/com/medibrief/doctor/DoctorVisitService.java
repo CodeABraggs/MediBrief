@@ -13,6 +13,9 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.medibrief.agentlog.AgentLog;
 import com.medibrief.agentlog.AgentLogService;
 import com.medibrief.caselog.CaseEntry;
@@ -25,6 +28,7 @@ import com.medibrief.doctor.dto.DoctorDtos.CaseEntryDto;
 import com.medibrief.doctor.dto.DoctorDtos.Consultation;
 import com.medibrief.doctor.dto.DoctorDtos.ConsultationInput;
 import com.medibrief.doctor.dto.DoctorDtos.PatientInfo;
+import com.medibrief.doctor.dto.DoctorDtos.PrescribedMedication;
 import com.medibrief.doctor.dto.DoctorDtos.PreviewDto;
 import com.medibrief.doctor.dto.DoctorDtos.QueueItem;
 import com.medibrief.doctor.dto.DoctorDtos.TemplateDto;
@@ -46,6 +50,7 @@ import com.medibrief.visit.VisitOrchestrator;
 import com.medibrief.visit.VisitRepository;
 import com.medibrief.visit.VisitStatus;
 import com.medibrief.visit.dto.VisitSummary;
+import com.medibrief.visit.dto.ClinicalBrief;
 
 /** Doctor-facing operations for visits assigned to that doctor. */
 @Service
@@ -62,6 +67,7 @@ public class DoctorVisitService {
     private final VisitOrchestrator orchestrator;
     private final TemplateCatalog templateCatalog;
     private final ConsultationNoteRepository consultationNotes;
+    private final ObjectMapper mapper;
 
     public DoctorVisitService(VisitRepository visitRepository, UserRepository userRepository,
                               PatientProfileRepository patientProfileRepository,
@@ -69,7 +75,7 @@ public class DoctorVisitService {
                               ReportRepository reportRepository, ReportService reportService,
                               CaseLogService caseLog, AgentLogService agentLogService,
                               VisitOrchestrator orchestrator, TemplateCatalog templateCatalog,
-                              ConsultationNoteRepository consultationNotes) {
+                              ConsultationNoteRepository consultationNotes, ObjectMapper mapper) {
         this.visitRepository = visitRepository;
         this.userRepository = userRepository;
         this.patientProfileRepository = patientProfileRepository;
@@ -81,6 +87,7 @@ public class DoctorVisitService {
         this.orchestrator = orchestrator;
         this.templateCatalog = templateCatalog;
         this.consultationNotes = consultationNotes;
+        this.mapper = mapper;
     }
 
     /** The submitted queue, optionally filtered by status and day of submission. */
@@ -125,11 +132,11 @@ public class DoctorVisitService {
                 .toList();
 
         Consultation consultation = consultationNotes.findFirstByVisitIdOrderByIdDesc(visitId)
-                .map(DoctorVisitService::toConsultation).orElse(null);
+                .map(this::toConsultation).orElse(null);
         return new VisitDetail(v.getId(), v.getStatus(), v.getComplaintCategory(), v.getChiefComplaint(),
                 v.getQuestionsAsked(), v.getMaxQuestions(), v.getFailureReason(), orchestrator.canResume(v),
                 v.getCreatedAt(), v.getUpdatedAt(), v.getSubmittedAt(),
-                patientInfo(v, entries), finalSummary, v.getSummaryTemplateId(), warnings, transcript,
+                patientInfo(v, entries), ClinicalBrief.markdownOf(finalSummary), v.getSummaryTemplateId(), warnings, transcript,
                 v.getIntakeSourceVisitId(), v.getStatus() == VisitStatus.READY ? VisitSummary.from(finalSummary, v.getWarnings()) : null,
                 consultation,
                 entries.stream().map(CaseEntryDto::from).toList(), reports);
@@ -137,13 +144,34 @@ public class DoctorVisitService {
 
     @Transactional
     public Consultation saveConsultation(Long doctorId, Long visitId, ConsultationInput input) {
-        loadForDoctor(doctorId, visitId);
-        ConsultationNote note = consultationNotes.save(new ConsultationNote(visitId, input.insights(), input.medicines()));
+        visitRepository.findByIdAndDoctorIdAndSubmittedAtIsNotNull(visitId, doctorId)
+                .orElseThrow(() -> ApiException.notFound("Visit not found"));
+        ConsultationNote previous = consultationNotes.findFirstByVisitIdOrderByIdDesc(visitId).orElse(null);
+        long revision = previous == null ? 0 : previous.getId();
+        if (input.revision() != null && input.revision() != revision) {
+            throw ApiException.conflict("These notes changed in another session. Reopen the visit to see the saved version.");
+        }
+        String medications = previous == null ? null : previous.getMedicationEntries();
+        if (input.medications() != null) {
+            try {
+                medications = mapper.writeValueAsString(input.medications());
+            } catch (JsonProcessingException e) {
+                throw new IllegalStateException("Could not save prescribed medications", e);
+            }
+        }
+        ConsultationNote note = consultationNotes.save(new ConsultationNote(
+                visitId, input.insights(), input.medicines(), medications));
         return toConsultation(note);
     }
 
-    private static Consultation toConsultation(ConsultationNote note) {
-        return new Consultation(note.getInsights(), note.getMedicines(), note.getSavedAt());
+    private Consultation toConsultation(ConsultationNote note) {
+        try {
+            List<PrescribedMedication> medications = note.getMedicationEntries() == null ? List.of()
+                    : mapper.readValue(note.getMedicationEntries(), new TypeReference<>() {});
+            return new Consultation(note.getInsights(), note.getMedicines(), note.getSavedAt(), note.getId(), medications);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Could not read saved prescribed medications", e);
+        }
     }
 
     public void retry(Long doctorId, Long visitId) {

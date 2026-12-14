@@ -5,16 +5,22 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
+
+import jakarta.persistence.LockModeType;
 
 public interface VisitRepository extends JpaRepository<Visit, Long> {
 
     List<Visit> findByPatientIdAndDiscardedAtIsNullOrderByCreatedAtDesc(Long patientId);
 
     Optional<Visit> findByPatientIdAndClientDraftId(Long patientId, String clientDraftId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Visit> findByIdAndDoctorIdAndSubmittedAtIsNotNull(Long id, Long doctorId);
 
     @Query("""
             select v from Visit v where v.doctorId = :doctorId and v.submittedAt is not null

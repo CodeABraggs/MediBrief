@@ -4,6 +4,7 @@ import type { QueueItem } from './types';
 
 export function useVisitRecords(refreshMs?: number) {
   const [records, setRecords] = useState<QueueItem[]>();
+  const [loadedAt, setLoadedAt] = useState<string>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
   const request = useRef(0);
@@ -15,6 +16,7 @@ export function useVisitRecords(refreshMs?: number) {
       const data = await api.queue({});
       if (request.current !== current) return;
       setRecords(data);
+      setLoadedAt(new Date().toISOString());
       setError(undefined);
     } catch (err) {
       if (request.current === current) setError(err instanceof Error ? err.message : 'Could not load visits.');
@@ -32,7 +34,7 @@ export function useVisitRecords(refreshMs?: number) {
     };
   }, [load, refreshMs]);
 
-  return { records, error, loading, load };
+  return { records, loadedAt, error, loading, load };
 }
 
 export function newestFirst(a: QueueItem, b: QueueItem) {
@@ -41,4 +43,11 @@ export function newestFirst(a: QueueItem, b: QueueItem) {
 
 export function patientName(record: QueueItem) {
   return record.patientName || `Patient #${record.patientId}`;
+}
+
+export function matchesVisit(record: QueueItem, search: string): boolean {
+  const words = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const searchable = [patientName(record), record.chiefComplaint, record.complaintCategory?.replace(/[_-]/g, ' '),
+    `visit #${record.visitId}`, `patient #${record.patientId}`].join(' ').toLocaleLowerCase();
+  return words.every(word => searchable.includes(word));
 }

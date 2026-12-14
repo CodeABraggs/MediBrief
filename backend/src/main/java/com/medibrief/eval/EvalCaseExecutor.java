@@ -1,5 +1,7 @@
 package com.medibrief.eval;
 
+import com.medibrief.visit.dto.ClinicalBrief;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -180,7 +182,7 @@ public class EvalCaseExecutor {
         }
 
         String finalSummary = caseLog.getLatest(visitId, CaseEntryType.FINAL_SUMMARY)
-                .map(CaseEntry::getContent).orElse(null);
+                .map(CaseEntry::getContent).map(ClinicalBrief::markdownOf).orElse(null);
         List<ExpectedFact> missing = EvalScorer.missingFacts(finalSummary, c.expectedFacts());
         int warnings = visit.getWarnings() == null || visit.getWarnings().isBlank()
                 ? 0 : visit.getWarnings().split("\n").length;

@@ -20,6 +20,10 @@ const paths = {
   medication: 'M8 4h8v4H8zM8 8l-2 3v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-8l-2-3m-4 4v5m-2.5-2.5h5',
   alert: 'M12 3 2 20h20L12 3Zm0 6v4m0 3v.1',
   plus: 'M12 4v16M4 12h16',
+  close: 'M6 6l12 12M18 6 6 18',
+  target: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-4 0a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-5 0h.01',
+  flask: 'M9 3h6m-5 0v6l-5 8a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-8V3m-6 11h8',
+  link: 'M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1.5 1.5m2.5 5.5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1.5-1.5',
 } satisfies Record<string, string>;
 
 export type IconName = keyof typeof paths;

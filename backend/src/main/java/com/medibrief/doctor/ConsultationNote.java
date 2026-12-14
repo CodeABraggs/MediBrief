@@ -22,21 +22,33 @@ public class ConsultationNote {
     private String insights;
     private String medicines;
 
+    @Column(name = "medication_entries")
+    private String medicationEntries;
+
     @Column(name = "saved_at", nullable = false)
     private Instant savedAt;
 
     protected ConsultationNote() {
     }
 
-    ConsultationNote(Long visitId, String insights, String medicines) {
+    ConsultationNote(Long visitId, String insights, String medicines, String medicationEntries) {
         this.visitId = visitId;
         this.insights = insights;
         this.medicines = medicines;
+        this.medicationEntries = medicationEntries;
         this.savedAt = Instant.now();
     }
 
     public String getInsights() {
         return insights;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getMedicationEntries() {
+        return medicationEntries;
     }
 
     public String getMedicines() {

@@ -104,7 +104,7 @@ export default function QuestionsPage() {
             return (
               <div key={c.id} className="card question-group">
                 <div className="question-group-head">
-                  <span className="icon-tile violet"><Icon name="message" /></span>
+                  <span className="icon-tile"><Icon name="message" /></span>
                   <div><h2>{c.title}</h2><span className="muted small">{c.hint}</span></div>
                 </div>
                 {list.length === 0 && <p className="muted small">No questions in this category yet.</p>}
@@ -148,7 +148,7 @@ function AddQuestionForm({ categories, onAdd, defaultCategory }: {
 
   return (
     <form className="card card-pad add-question" onSubmit={submit}>
-      <div className="row gap"><span className="icon-tile violet"><Icon name="plus" /></span><h2>Add a question</h2></div>
+      <div className="row gap"><span className="icon-tile"><Icon name="plus" /></span><h2>Add a question</h2></div>
       <label>
         Category
         <select value={category} onChange={(e) => setCategory(e.target.value)}>

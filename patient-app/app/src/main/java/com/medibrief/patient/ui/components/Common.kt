@@ -1,5 +1,6 @@
 package com.medibrief.patient.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,9 +29,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
@@ -50,8 +56,9 @@ fun ScreenScaffold(
         bottomBar = bottomBar,
         topBar = {
             TopAppBar(
-                title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+                title = { Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) },
                 actions = { actions() },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 navigationIcon = {
                     if (onBack != null) TextButton(onClick = onBack) { Text("‹ Back") }
                 },
@@ -67,11 +74,27 @@ fun ScreenScaffold(
         ) {
             Column(
                 modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 content = content,
             )
         }
+    }
+}
+
+@Composable
+fun PatientBanner(title: String, detail: String? = null, actions: @Composable ColumnScope.() -> Unit = {}) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+            .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.tertiaryContainer)))
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineMedium, color = colors.onPrimaryContainer,
+            modifier = Modifier.semantics { heading() })
+        detail?.let { SecondaryText(it) }
+        actions()
     }
 }
 
@@ -81,11 +104,13 @@ fun BigButton(text: String, onClick: () -> Unit, enabled: Boolean = true, second
     val modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
     val padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     if (secondary) {
-        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = padding) {
+        OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = padding,
+            shape = MaterialTheme.shapes.medium) {
             Text(text, textAlign = TextAlign.Center)
         }
     } else {
-        Button(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = padding) {
+        Button(onClick = onClick, enabled = enabled, modifier = modifier, contentPadding = padding,
+            shape = MaterialTheme.shapes.medium) {
             Text(text, textAlign = TextAlign.Center)
         }
     }

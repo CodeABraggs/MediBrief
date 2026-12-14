@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { api } from '../api';
 import Icon from '../components/Icon';
+import ClinicalBriefing, { BriefHeader } from '../components/ClinicalBriefing';
+import ConsultationNotes from '../components/ConsultationNotes';
 import Markdown from '../components/Markdown';
-import { ReportThumbnail, ReportViewer } from '../components/ReportFile';
+import { ReportViewer } from '../components/ReportFile';
 import StatusBadge from '../components/StatusBadge';
 import { formatDateTime, initials, patientLine, titleCase } from '../format';
-import type { AgentLog, CaseEntryType, Consultation, HealthProfile, ReportDetail, VisitDetail } from '../types';
+import type { AgentLog, CaseEntryType, HealthProfile, ReportDetail, VisitDetail } from '../types';
 
 export default function VisitPage() {
   const visitId = Number(useParams().id);
@@ -15,9 +17,11 @@ export default function VisitPage() {
 
 function VisitRecord({ visitId }: { visitId: number }) {
   const location = useLocation();
-  const responses = new URLSearchParams(location.search).get('view') === 'responses';
+  const view = new URLSearchParams(location.search).get('view');
+  const responses = view === 'responses';
+  const consultation = view === 'consultation';
   const source = typeof location.state?.from === 'string' ? location.state.from : '';
-  const back = /^\/(?:history(?:\?|$)|patients\/\d+(?:\?|$))/.test(source) ? source : '/';
+  const back = /^\/(?:\?|$|history(?:\?|$)|patients\/\d+(?:\?|$))/.test(source) ? source : '/';
   const backLabel = back.startsWith('/history') ? 'Visit history' : back.startsWith('/patients') ? 'Patient timeline' : 'Overview';
   const [visit, setVisit] = useState<VisitDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +37,15 @@ function VisitRecord({ visitId }: { visitId: number }) {
     return () => { active = false; };
   }, [visitId]);
 
+  const responseTarget = responses && location.hash.startsWith('#response-') ? location.hash.slice(1) : '';
+  const hasVisit = visit !== null;
+  useEffect(() => {
+    if (!hasVisit || !responseTarget) return;
+    const target = document.getElementById(responseTarget);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
+  }, [hasVisit, responseTarget, location.key]);
+
   async function retrySummary() {
     setRetrying(true);
     setRetryError(null);
@@ -47,7 +60,7 @@ function VisitRecord({ visitId }: { visitId: number }) {
     }
   }
 
-  const backLink = <Link to={back} className="back-link"><Icon name="back" /> {backLabel}</Link>;
+  const backLink = <Link to={back} state={location.state?.returnState} className="back-link"><Icon name="back" /> {backLabel}</Link>;
   if (error) return <>{backLink}<div className="alert alert-error" role="alert">{error}</div></>;
   if (!visit) return <>{backLink}<p className="muted" role="status">Loading visit…</p></>;
 
@@ -73,16 +86,17 @@ function VisitRecord({ visitId }: { visitId: number }) {
         </div>
       </header>
 
-      <div className="consultation-workspace">
-        <div className="consultation-record">
+      <div className="consultation-record">
           <section className="card visit-document" aria-label="Visit record">
             <nav className="document-tabs" aria-label="Visit record views">
               <Link to={{ pathname: location.pathname }} state={location.state}
-                aria-current={responses ? undefined : 'page'}><Icon name="file" /> AI summary</Link>
+                aria-current={responses || consultation ? undefined : 'page'}><Icon name="file" /> AI summary</Link>
               <Link to={{ pathname: location.pathname, search: '?view=responses' }} state={location.state}
                 aria-current={responses ? 'page' : undefined}><Icon name="message" /> Patient responses</Link>
+              <Link to={{ pathname: location.pathname, search: '?view=consultation' }} state={location.state}
+                aria-current={consultation ? 'page' : undefined}><Icon name="medication" /> Consultation notes</Link>
             </nav>
-            <div className="document-body">
+            {!consultation && <div className="document-body">
               {responses ? <PatientResponses visit={visit} /> : (
                 <>
                   <SummaryBody visit={visit} />
@@ -94,88 +108,45 @@ function VisitRecord({ visitId }: { visitId: number }) {
                   {retryError && <p className="alert alert-error" role="alert">{retryError}</p>}
                 </>
               )}
-            </div>
+            </div>}
+            <ConsultationNotes visitId={visitId} visible={consultation} initial={visit.consultation}
+              currentMedicineNames={visit.summary?.briefing?.currentMedication.items.map(medicine => medicine.name) ?? []} />
           </section>
           <details className="card visit-trace" onToggle={(event) => setTraceOpen(event.currentTarget.open)}>
             <summary><Icon name="activity" /> AI activity</summary>
             {traceOpen && <VisitTrace key={traceRevision} visitId={visitId} />}
           </details>
-        </div>
-        <ConsultationForm visitId={visitId} initial={visit.consultation} />
       </div>
     </>
   );
 }
 
-function ConsultationForm({ visitId, initial }: { visitId: number; initial: Consultation | null }) {
-  const [saved, setSaved] = useState(initial);
-  const [insights, setInsights] = useState(initial?.insights ?? '');
-  const [medicines, setMedicines] = useState(initial?.medicines ?? '');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const dirty = insights !== (saved?.insights ?? '') || medicines !== (saved?.medicines ?? '');
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!dirty || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      setSaved(await api.saveConsultation(visitId, insights, medicines));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the consultation.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form className="card consultation-form" onSubmit={save} aria-labelledby="consultation-title">
-      <h2 id="consultation-title">Consultation notes</h2>
-      <label htmlFor="consultation-insights"><span><Icon name="file" /> Clinical insights</span>
-        <textarea id="consultation-insights" rows={5} maxLength={8000}
-          value={insights} onChange={(event) => setInsights(event.target.value)}
-          placeholder="Document your observations and assessment" />
-      </label>
-      <label htmlFor="consultation-medicines"><span><Icon name="medication" /> Medicines</span>
-        <textarea id="consultation-medicines" rows={5} maxLength={8000}
-          value={medicines} onChange={(event) => setMedicines(event.target.value)}
-          placeholder="Enter medicine name and your directions" />
-      </label>
-      <div className="consultation-actions">
-        <button type="submit" className="btn btn-primary" disabled={!dirty || saving}>
-          {saving ? 'Saving…' : 'Save consultation'}
-        </button>
-        <span className="muted small" role="status">
-          {saving ? 'Saving changes' : dirty ? 'Unsaved changes' : saved ? 'Saved' : ''}
-        </span>
-      </div>
-      {error && <p className="alert alert-error" role="alert">{error}</p>}
-    </form>
-  );
-}
-
 function SummaryBody({ visit }: { visit: VisitDetail }) {
+  const headingId = useId();
+  if (visit.summary?.briefing) {
+    return <ClinicalBriefing briefing={visit.summary.briefing} reports={visit.reports} />;
+  }
   if (visit.summary) {
     return (
-      <>
-        <p className="document-notice"><Icon name="activity" /> AI-generated. Verify details against patient responses and original documents.</p>
-        {visit.summary.warnings.length > 0 && (
-          <div className="alert alert-warn">
-            <strong>Values to verify ({visit.summary.warnings.length})</strong>
-            <ul>{visit.summary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
-          </div>
-        )}
-        <div className="summary-sections">
+      <article className="clinical-brief" aria-labelledby={headingId}>
+        <BriefHeader id={headingId} />
+        <div className="brief-layout brief-legacy">
+          {visit.summary.warnings.length > 0 && (
+            <div className="alert alert-warn">
+              <strong>Values to verify ({visit.summary.warnings.length})</strong>
+              <ul>{visit.summary.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+            </div>
+          )}
           {visit.summary.sections.map(({ title, body }, index) => (
-            <section className="summary-section" key={index}>
-              <h2>{title}</h2>
-              <Markdown text={body} />
-            </section>
+            <details open className="brief-section" key={index}>
+              <summary><h3><span className="brief-section-icon"><Icon name="file" /></span>{title}
+                <Icon className="brief-chevron" name="chevron" /></h3></summary>
+              <div className="brief-section-content"><Markdown text={body} /></div>
+            </details>
           ))}
+          {visit.summary.sections.length === 0 && <p className="brief-empty">No summary sections are available.</p>}
         </div>
-        {visit.summary.sections.length === 0 && <p className="muted">No summary sections are available.</p>}
-      </>
+      </article>
     );
   }
   if (visit.status === 'FAILED') {
@@ -191,15 +162,14 @@ function PatientResponses({ visit }: { visit: VisitDetail }) {
   const descriptionEdit = latest(visit, 'DESCRIPTION_EDIT');
   return (
     <>
-      <section className="response-section">
+      <section className="response-section" id="response-description" tabIndex={-1}>
         <h2>Visit description</h2>
         {visit.intakeSourceVisitId != null && <p className="muted small">Reused from visit #{visit.intakeSourceVisitId}</p>}
-        {visit.transcript ? <blockquote className="quote">{visit.transcript}</blockquote>
+        {descriptionEdit || visit.transcript ? <blockquote className="quote">{descriptionEdit ?? visit.transcript}</blockquote>
           : <p className="muted">No description is available.</p>}
-        {descriptionEdit && <>
-          <h3>Patient correction</h3>
-          <blockquote className="quote quote-edit">{descriptionEdit}</blockquote>
-        </>}
+        {descriptionEdit && visit.transcript && <details className="response-original">
+          <summary>Original description before correction</summary><blockquote>{visit.transcript}</blockquote>
+        </details>}
       </section>
       <section className="response-section">
         <h2>Intake and follow-up answers</h2>
@@ -225,7 +195,7 @@ function SharedHealthHistory({ visit }: { visit: VisitDetail }) {
   const versions = visit.patient.healthHistoryVersions ?? [];
   if (!current && versions.length === 0) return null;
 
-  return <section className="response-section">
+  return <section className="response-section" id="response-profile" tabIndex={-1}>
     <h2>Shared health history</h2>
     {current && <HealthHistoryDetails title="Current health profile" profile={visit.patient} />}
     {versions.map((version) => <HealthHistoryDetails key={version.id} profile={version.profile}
@@ -269,24 +239,28 @@ function ReportsTab({ reports }: { reports: ReportDetail[] }) {
         </select>
       </div>
 
-      <div className="reports-grid">
-        {shown.map((r) => (
-          <article key={r.id} className="report-document">
-            <button type="button" className="report-card" onClick={() => setOpen(r)} title="Open original document">
-              <ReportThumbnail id={r.id} contentType={r.contentType} name={r.originalFilename} />
-              <span className="meta">
-                <strong>{r.originalFilename}</strong>
-                <span className="muted">{[label(r.reportType), r.reportDate].filter(Boolean).join(' · ')}</span>
-                <ConfidenceBadge report={r} />
-              </span>
-            </button>
-            <details>
-              <summary>Extracted text</summary>
-              <pre>{r.extractedText ?? r.extractionError ?? 'Not read yet.'}</pre>
-            </details>
-          </article>
-        ))}
-      </div>
+      {shown.length > 0 && <div className="report-register" role="region" tabIndex={0} aria-label="Attached documents table">
+        <table className="brief-table">
+          <thead><tr><th scope="col">Document</th><th scope="col">Report date</th>
+            <th scope="col">Extraction</th><th scope="col">Original</th></tr></thead>
+          <tbody>
+            {shown.map(r => <tr key={r.id}>
+              <th scope="row">
+                <span className="report-register-name"><Icon name="file" />{r.originalFilename}</span>
+                {r.reportType && <small>{label(r.reportType)}</small>}
+                {(r.extractedText || r.extractionError) && <details className="report-extraction">
+                  <summary>{r.extractedText ? 'Extracted text' : 'Extraction details'}</summary>
+                  <pre>{r.extractedText ?? r.extractionError}</pre>
+                </details>}
+              </th>
+              <td>{r.reportDate ? <time dateTime={r.reportDate}>{r.reportDate}</time> : '—'}</td>
+              <td><ConfidenceBadge report={r} /></td>
+              <td><button type="button" className="btn btn-ghost" onClick={() => setOpen(r)}
+                aria-label={`Open original ${r.originalFilename}`}>Open <Icon name="arrow" /></button></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>}
       {shown.length === 0 && <p className="muted">No reports match.</p>}
 
       {open && <ReportViewer report={open} onClose={() => setOpen(null)} />}
@@ -297,6 +271,7 @@ function ReportsTab({ reports }: { reports: ReportDetail[] }) {
 function ConfidenceBadge({ report }: { report: ReportDetail }) {
   if (report.extractionStatus === 'FAILED') return <span className="badge badge-bad">Could not read</span>;
   if (report.extractionStatus === 'PENDING') return <span className="badge badge-wait">Reading…</span>;
+  if (!report.extractionConfidence) return <span className="badge badge-neutral">Extracted</span>;
   const tone = report.extractionConfidence === 'HIGH' ? 'ok' : report.extractionConfidence === 'LOW' ? 'bad' : 'wait';
   return <span className={`badge badge-${tone}`}>{titleCase(report.extractionConfidence)} confidence</span>;
 }
@@ -315,11 +290,13 @@ function PatientAnswers({ visit }: { visit: VisitDetail }) {
     }
   }
   if (!pairs.length) return <p className="muted">No questions were asked.</p>;
-  return <dl className="consultation-questions">{pairs.map(pair => (
-    <div key={pair.id}>
-      <dt>{pair.clarification && <span className="muted small">Intake clarification</span>}{pair.question}</dt>
-      <dd>{pair.answer ?? 'Awaiting answer'}</dd>
-      {pair.correction != null && <dd className="answer-correction"><strong>Patient correction</strong>{pair.correction}</dd>}
+  return <dl className="consultation-questions">{pairs.map((pair, index) => (
+    <div key={pair.id} id={`response-answer-${index + 1}`} tabIndex={-1}>
+      <dt><span className="muted small">Answer {index + 1}{pair.clarification ? ' · Intake clarification' : ''}</span>{pair.question}</dt>
+      <dd>{pair.correction ?? pair.answer ?? 'Awaiting answer'}</dd>
+      {pair.correction != null && pair.answer != null && <dd>
+        <details className="response-original"><summary>Original answer before correction</summary><p>{pair.answer}</p></details>
+      </dd>}
     </div>
   ))}</dl>;
 }
